@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ALL_PRODUCTS,
   BUMI_SARI_PRODUCTS,
   BuyerRecord,
   KARAYA_LIVING_PRODUCTS,
@@ -47,6 +48,43 @@ import {
   Users,
   X,
 } from "lucide-react";
+
+/**
+ * Memeriksa apakah data buyer sudah diverifikasi sektor & produknya.
+ * Mengabaikan data yang masih kosong, atau tag-nya sekadar nama sheet/file import seperti "Sheet1", "database.xlsx".
+ */
+export function isBuyerSectorsAndProductsVerified(b: BuyerRecord): boolean {
+  if (!b.sectors || b.sectors.length === 0) return false;
+  const hasValidSector = b.sectors.some(
+    (s) => s === "Bumi Sari Lokal" || s === "Karaya Living"
+  );
+  if (!hasValidSector) return false;
+
+  if (!b.product_tags || b.product_tags.length === 0) return false;
+
+  // Cek apakah ada minimal 1 produk resmi dari Bumi Sari Lokal atau Karaya Living
+  const hasRecognizedProduct = b.product_tags.some((tag) =>
+    ALL_PRODUCTS.includes(tag)
+  );
+  if (hasRecognizedProduct) return true;
+
+  // Cek apakah tag hanya placeholder sheet/file import
+  const isPlaceholderTag = (tag: string) => {
+    const t = tag.trim().toLowerCase();
+    if (!t) return true;
+    if (/^sheet\s*\d*$/i.test(t)) return true;
+    if (/\.xlsx?$/i.test(t) || /\.csv$/i.test(t)) return true;
+    if (t === "database" || t.startsWith("database.")) return true;
+    if (t === "unnamed" || t.startsWith("unnamed:")) return true;
+    return false;
+  };
+
+  const validCustomTags = b.product_tags.filter(
+    (tag) => !isPlaceholderTag(tag)
+  );
+
+  return validCustomTags.length > 0;
+}
 
 interface CrmDashboardProps {
   user: AuthenticatedUser;
@@ -197,8 +235,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     [buyers]
   );
 
-  // Outreach Tracker Mingguan (Target 25 / minggu)
-  // Menghitung buyer yang sudah diproses outreach (bukan New Lead) pada minggu berjalan
+  // Outreach Tracker Mingguan (Target 25 / minggu, dihitung per hari Senin)
+  // Menghitung buyer yang sudah diproses outreach (bukan New Lead) sejak hari Senin minggu ini
   const weeklySentBuyers = useMemo(() => {
     return buyers.filter((b) => {
       if (b.pipeline_status === "New Lead") return false;
@@ -206,10 +244,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
         ? new Date(b.updated_at)
         : new Date(b.created_at);
       if (isNaN(dateToCheck.getTime())) return false;
-      if (
-        dateToCheck < currentMondayInfo.start ||
-        dateToCheck > currentMondayInfo.end
-      ) {
+      // Perhitungan mingguan berbasis hari Senin pukul 00:00:00
+      if (dateToCheck < currentMondayInfo.start) {
         return false;
       }
       if (selectedCountry !== "ALL") {
@@ -227,16 +263,19 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   const weeklySentCount = weeklySentBuyers.length;
 
   // Antrean Target 25 New Lead (Dynamic Weekly Outreach Focus)
-  // Memprioritaskan 25 data New Lead teratas yang sudah memiliki alamat email valid
+  // Memprioritaskan 25 data New Lead teratas yang SUDAH DICEK (email valid & sektor/produk terverifikasi)
   const targetQueue = useMemo(() => {
     return buyers
       .filter((b) => {
         if (b.pipeline_status !== "New Lead") return false;
-        // Wajib memiliki email
+        // 1. Wajib memiliki email
         const hasEmail = Boolean(b.email && b.email.trim().includes("@"));
         if (!hasEmail) return false;
 
-        // Ikuti filter negara jika aktif (misal "Egypt")
+        // 2. Wajib sudah dicek Sektor & Produknya (bukan kosong atau sekadar "Sheet1" / file import)
+        if (!isBuyerSectorsAndProductsVerified(b)) return false;
+
+        // 3. Ikuti filter negara jika aktif (misal "Egypt")
         if (selectedCountry !== "ALL") {
           if (
             (b.country || "").trim().toLowerCase() !==
@@ -246,7 +285,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           }
         }
 
-        // Ikuti filter sektor jika aktif
+        // 4. Ikuti filter sektor jika aktif
         if (selectedSector === "Bumi Sari Lokal") {
           if (!b.sectors?.includes("Bumi Sari Lokal")) return false;
         } else if (selectedSector === "Karaya Living") {
@@ -262,7 +301,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           }
         }
 
-        // Ikuti filter tag produk jika aktif
+        // 5. Ikuti filter tag produk jika aktif
         if (selectedProductTag !== "ALL") {
           if (!b.product_tags?.includes(selectedProductTag)) return false;
         }
@@ -676,9 +715,9 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           onSelectStatus={setSelectedStatus}
         />
 
-        {/* Weekly Outreach Campaign & Target 25 Bar */}
+        {/* Weekly Outreach Campaign & Target 25 Bar (Per Hari Senin) */}
         <section
-          aria-label="Target Outreach Mingguan"
+          aria-label="Target Outreach Mingguan (Per Hari Senin)"
           className="glass-card p-4 border border-amber-400/20 bg-gradient-to-r from-amber-500/[0.05] via-transparent to-indigo-500/[0.04]"
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -689,11 +728,15 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
                 </span>
                 <span className="font-mono-label text-amber-300 text-xs">
-                  TARGET OUTREACH MINGGU INI
+                  TARGET OUTREACH MINGGUAN (PER SENIN)
                 </span>
                 <span className="text-white/30 text-xs">•</span>
                 <span className="text-xs text-white/70">
                   Target: <strong>25 Kontak</strong> / Minggu
+                </span>
+                <span className="text-white/30 text-xs">•</span>
+                <span className="text-xs text-white/50">
+                  {currentMondayInfo.label}
                 </span>
                 {selectedCountry !== "ALL" && (
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-200 border border-amber-400/30">
@@ -734,6 +777,10 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 <span className="text-xs text-white/50 hidden sm:inline">
                   {Math.max(0, 25 - weeklySentCount)} data lagi menuju target
                 </span>
+              </div>
+
+              <div className="text-[11px] text-white/40">
+                Hanya memasukkan data yang sudah memiliki email &amp; sektor/produk terverifikasi (mengabaikan &quot;Sheet1&quot; / data belum dicek).
               </div>
             </div>
 
@@ -1003,6 +1050,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                     const queueRank = targetQueueMap.get(buyer.id);
                     const isTarget = Boolean(queueRank);
                     const isNewLead = buyer.pipeline_status === "New Lead";
+                    const isVerified = isBuyerSectorsAndProductsVerified(buyer);
 
                     return (
                       <tr
@@ -1042,6 +1090,11 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             {isNewLead && !buyer.email && (
                               <span className="text-amber-400/80 font-sans text-[11px]">
                                 ⚠️ Email belum ada
+                              </span>
+                            )}
+                            {isNewLead && buyer.email && !isVerified && (
+                              <span className="text-amber-400/80 font-sans text-[11px]">
+                                ⚠️ Belum dicek (Sektor/Produk)
                               </span>
                             )}
                             {buyer.created_at && (
@@ -1104,6 +1157,17 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               </button>
                             ))}
                           </div>
+
+                          {!isVerified && (
+                            <div className="mt-1.5">
+                              <span
+                                title="Sektor & Produk belum dicek (masih Sheet1 atau kosong)"
+                                className="text-[10px] font-mono text-amber-300/80 bg-amber-500/10 border border-amber-400/20 px-1.5 py-0.5 rounded inline-block"
+                              >
+                                Perlu Cek Produk
+                              </span>
+                            </div>
+                          )}
                         </td>
 
                         {/* Contact / PIC */}
