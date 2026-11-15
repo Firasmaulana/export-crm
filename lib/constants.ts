@@ -3,11 +3,14 @@ export type SectorName = "Bumi Sari Lokal" | "Karaya Living";
 export type PipelineStatus =
   | "New Lead"
   | "Cold Outreach Sent"
-  | "Visited Booth / Warm"
+  | "Email 2"
+  | "Email 3"
+  | "Email 4"
   | "Sample Requested"
   | "Negotiation"
   | "Deal / Active Buyer"
-  | "Not Interested";
+  | "Not Interested"
+  | "Visited Booth / Warm"; // Backwards compatibility untuk data warisan di database
 
 export interface BuyerRecord {
   id: string;
@@ -99,10 +102,22 @@ export const PIPELINE_STATUSES: {
     dotColor: "bg-cyan-400",
   },
   {
-    value: "Visited Booth / Warm",
-    label: "Visited Booth / Warm",
-    colorClass: "bg-amber-500/12 text-amber-200 border-amber-400/25",
-    dotColor: "bg-amber-400",
+    value: "Email 2",
+    label: "Email 2",
+    colorClass: "bg-sky-500/12 text-sky-200 border-sky-400/25",
+    dotColor: "bg-sky-400",
+  },
+  {
+    value: "Email 3",
+    label: "Email 3",
+    colorClass: "bg-blue-500/12 text-blue-200 border-blue-400/25",
+    dotColor: "bg-blue-400",
+  },
+  {
+    value: "Email 4",
+    label: "Email 4",
+    colorClass: "bg-purple-500/12 text-purple-200 border-purple-400/25",
+    dotColor: "bg-purple-400",
   },
   {
     value: "Sample Requested",

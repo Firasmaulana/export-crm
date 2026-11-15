@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { BuyerRecord, PipelineStatus, SectorName } from "./constants";
+import { BuyerRecord, PipelineStatus, SectorName, PIPELINE_STATUSES } from "./constants";
 import {
   extractRootDomain,
   inferSectorsFromProductTags,
@@ -164,6 +164,35 @@ function inferPicFromLinkedIn(linkedinUrl: string): string {
   } catch {
     return "";
   }
+}
+
+/**
+ * Melakukan normalisasi string status pipeline dari berbagai variasi teks di file Excel.
+ */
+export function normalizePipelineStatus(
+  raw: string | undefined | null
+): PipelineStatus {
+  if (!raw) return "New Lead";
+  const trimmed = String(raw).trim();
+  const lower = trimmed.toLowerCase();
+
+  for (const st of PIPELINE_STATUSES) {
+    if (st.value.toLowerCase() === lower || st.label.toLowerCase() === lower) {
+      return st.value;
+    }
+  }
+
+  if (/email\s*(?:ke-?|#)?\s*4|follow[\s-]*up\s*4/i.test(trimmed)) return "Email 4";
+  if (/email\s*(?:ke-?|#)?\s*3|follow[\s-]*up\s*3/i.test(trimmed)) return "Email 3";
+  if (/email\s*(?:ke-?|#)?\s*2|follow[\s-]*up\s*2/i.test(trimmed)) return "Email 2";
+  if (/cold|outreach|email\s*(?:ke-?|#)?\s*1/i.test(trimmed)) return "Cold Outreach Sent";
+  if (/sample/i.test(trimmed)) return "Sample Requested";
+  if (/nego/i.test(trimmed)) return "Negotiation";
+  if (/deal|active|closing|won/i.test(trimmed)) return "Deal / Active Buyer";
+  if (/not\s*interested|tidak\s*tertarik|reject|lost|tolak/i.test(trimmed)) return "Not Interested";
+  if (/visited|booth/i.test(trimmed)) return "Cold Outreach Sent";
+
+  return "New Lead";
 }
 
 export function parseAndDeduplicateExcelBuffer(
@@ -345,20 +374,7 @@ export function parseAndDeduplicateExcelBuffer(
           rawNotes ? ` — ${rawNotes}` : ""
         }`;
       } else {
-        const validStatuses: PipelineStatus[] = [
-          "New Lead",
-          "Cold Outreach Sent",
-          "Visited Booth / Warm",
-          "Sample Requested",
-          "Negotiation",
-          "Deal / Active Buyer",
-          "Not Interested",
-        ];
-        const pipeline_status: PipelineStatus = validStatuses.includes(
-          rawStatus as PipelineStatus
-        )
-          ? (rawStatus as PipelineStatus)
-          : "New Lead";
+        const pipeline_status: PipelineStatus = normalizePipelineStatus(rawStatus);
 
         const newItem: DeduplicatedPreviewItem = {
           company_name: companyName,

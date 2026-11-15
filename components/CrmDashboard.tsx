@@ -557,8 +557,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           aria-label="Pencarian dan Filter Buyer"
           className="glass-card p-3.5"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
-            <div className="md:col-span-3 relative">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 items-center">
+            <div className="relative">
               <Search className="w-4 h-4 text-white/35 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -569,7 +569,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 enterKeyHint="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search company, domain, PIC..."
+                placeholder="Search company, domain..."
                 className="input-lustro w-full pl-10 pr-8"
               />
               {searchQuery && (
@@ -585,7 +585,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
             </div>
 
             {/* Filter Periode Mingguan (Per Hari Senin) */}
-            <div className="md:col-span-3">
+            <div>
               <select
                 aria-label="Filter berdasarkan Periode Mingguan (Per Senin)"
                 value={selectedTimeRange}
@@ -611,7 +611,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
               </select>
             </div>
 
-            <div className="md:col-span-2">
+            <div>
               <select
                 aria-label="Filter berdasarkan Sektor"
                 value={selectedSector}
@@ -625,7 +625,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
               </select>
             </div>
 
-            <div className="md:col-span-2">
+            <div>
               <select
                 aria-label="Filter berdasarkan Tag Produk"
                 value={selectedProductTag}
@@ -650,7 +650,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
               </select>
             </div>
 
-            <div className="md:col-span-2">
+            <div>
               <select
                 aria-label="Filter berdasarkan Negara"
                 value={selectedCountry}
@@ -665,6 +665,23 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 ))}
               </select>
             </div>
+
+            {/* Filter Pipeline Status */}
+            <div>
+              <select
+                aria-label="Filter berdasarkan Status Pipeline"
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="input-lustro w-full"
+              >
+                <option value="ALL">All Statuses</option>
+                {PIPELINE_STATUSES.map((st) => (
+                  <option key={st.value} value={st.value}>
+                    {st.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {hasActiveFilters && (
@@ -673,6 +690,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 Showing{" "}
                 <strong className="text-white">{filteredBuyers.length}</strong>{" "}
                 of {buyers.length} buyers
+                {selectedStatus !== "ALL" && ` • Status: ${selectedStatus}`}
                 {selectedTimeRange === "CURRENT_MONDAY" &&
                   ` • Periode: ${currentMondayInfo.label}`}
                 {selectedTimeRange === "PREVIOUS_MONDAY" &&
@@ -762,7 +780,13 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                     const statusMeta =
                       PIPELINE_STATUSES.find(
                         (s) => s.value === buyer.pipeline_status
-                      ) || PIPELINE_STATUSES[0];
+                      ) || {
+                        value: buyer.pipeline_status,
+                        label: buyer.pipeline_status,
+                        colorClass:
+                          "bg-amber-500/12 text-amber-200 border-amber-400/25",
+                        dotColor: "bg-amber-400",
+                      };
 
                     return (
                       <tr
@@ -875,6 +899,16 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             }
                             className={`px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer focus:outline-none ${statusMeta.colorClass}`}
                           >
+                            {!PIPELINE_STATUSES.some(
+                              (s) => s.value === buyer.pipeline_status
+                            ) && (
+                              <option
+                                value={buyer.pipeline_status}
+                                className="bg-[#0d1220] text-white/60"
+                              >
+                                {buyer.pipeline_status} (Lama)
+                              </option>
+                            )}
                             {PIPELINE_STATUSES.map((st) => (
                               <option
                                 key={st.value}

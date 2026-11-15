@@ -13,7 +13,7 @@ CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 
 -- 2. Buat Tipe / Constraint Status Pipeline
 -- Daftar status resmi:
--- 'New Lead', 'Cold Outreach Sent', 'Visited Booth / Warm',
+-- 'New Lead', 'Cold Outreach Sent', 'Email 2', 'Email 3', 'Email 4',
 -- 'Sample Requested', 'Negotiation', 'Deal / Active Buyer', 'Not Interested'
 
 -- 3. Buat Tabel Utama: buyers (Single Source of Truth: 1 Perusahaan = 1 Record Unik)
@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS public.buyers (
     pipeline_status IN (
       'New Lead',
       'Cold Outreach Sent',
-      'Visited Booth / Warm',
+      'Email 2',
+      'Email 3',
+      'Email 4',
       'Sample Requested',
       'Negotiation',
       'Deal / Active Buyer',
@@ -543,7 +545,7 @@ INSERT INTO public.buyers (
     '',
     ARRAY['Bumi Sari Lokal'],
     ARRAY['Virgin Coconut Oil (VCO)', 'Extra Olive Oil', 'Kapok Flower Honey', 'Herbs & Roots Tea', 'Liquid Stevia'],
-    'Visited Booth / Warm',
+    'Email 2',
     'Merged from 5 sheets in database.xlsx: VOC, Extra Olive oil, Honey, Herbal Tea, Stevia',
     'system@bumisarilokal.com'
   ),
@@ -713,7 +715,7 @@ INSERT INTO public.buyers (
     '',
     ARRAY['Bumi Sari Lokal'],
     ARRAY['Virgin Coconut Oil (VCO)', 'Extra Olive Oil', 'RBD Coconut Oil'],
-    'Visited Booth / Warm',
+    'Email 2',
     'Merged from 2 sheets in database.xlsx: VOC, Extra Olive oil',
     'system@bumisarilokal.com'
   ),

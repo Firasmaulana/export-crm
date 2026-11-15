@@ -566,6 +566,11 @@ export default function BuyerFormModal({
               }
               className="input-lustro w-full"
             >
+              {!PIPELINE_STATUSES.some((s) => s.value === pipelineStatus) && (
+                <option value={pipelineStatus} className="bg-[#0d1220] text-white/60">
+                  {pipelineStatus} (Status Lama)
+                </option>
+              )}
               {PIPELINE_STATUSES.map((st) => (
                 <option
                   key={st.value}
