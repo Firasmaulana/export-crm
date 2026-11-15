@@ -348,7 +348,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
       basePool = previousWeekBuyers;
     }
 
-    return basePool.filter((b) => {
+    const results = basePool.filter((b) => {
       if (selectedSector === "Bumi Sari Lokal") {
         if (!b.sectors?.includes("Bumi Sari Lokal")) return false;
       } else if (selectedSector === "Karaya Living") {
@@ -404,6 +404,17 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
       return true;
     });
+
+    // Prioritaskan seluruh data Target Mingguan (#1 s/d #25) di paling atas tabel
+    return [...results].sort((a, b) => {
+      const rankA = targetQueueMap.get(a.id);
+      const rankB = targetQueueMap.get(b.id);
+
+      if (rankA && rankB) return rankA - rankB;
+      if (rankA && !rankB) return -1;
+      if (!rankA && rankB) return 1;
+      return 0;
+    });
   }, [
     buyers,
     currentWeekBuyers,
@@ -416,6 +427,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     selectedStatus,
     showTargetQueueOnly,
     targetQueue,
+    targetQueueMap,
   ]);
 
   const hasActiveFilters =
