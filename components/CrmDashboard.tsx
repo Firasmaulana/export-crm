@@ -30,6 +30,7 @@ import SetupGuideModal from "./SetupGuideModal";
 import TeamApprovalModal from "./TeamApprovalModal";
 import {
   Calendar,
+  Check,
   Download,
   Edit3,
   ExternalLink,
@@ -40,6 +41,7 @@ import {
   Plus,
   Search,
   Settings2,
+  Target,
   Trash2,
   Upload,
   Users,
@@ -64,6 +66,9 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   const [selectedTimeRange, setSelectedTimeRange] = useState<
     "ALL" | "CURRENT_MONDAY" | "PREVIOUS_MONDAY"
   >("ALL");
+  const [showTargetQueueOnly, setShowTargetQueueOnly] = useState(false);
+  const [outreachConfirmBuyer, setOutreachConfirmBuyer] =
+    useState<BuyerRecord | null>(null);
 
   // Modal States
   const [isBuyerModalOpen, setIsBuyerModalOpen] = useState(false);
@@ -192,8 +197,110 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     [buyers]
   );
 
+  // Outreach Tracker Mingguan (Target 25 / minggu)
+  // Menghitung buyer yang sudah diproses outreach (bukan New Lead) pada minggu berjalan
+  const weeklySentBuyers = useMemo(() => {
+    return buyers.filter((b) => {
+      if (b.pipeline_status === "New Lead") return false;
+      const dateToCheck = b.updated_at
+        ? new Date(b.updated_at)
+        : new Date(b.created_at);
+      if (isNaN(dateToCheck.getTime())) return false;
+      if (
+        dateToCheck < currentMondayInfo.start ||
+        dateToCheck > currentMondayInfo.end
+      ) {
+        return false;
+      }
+      if (selectedCountry !== "ALL") {
+        if (
+          (b.country || "").trim().toLowerCase() !==
+          selectedCountry.toLowerCase()
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [buyers, currentMondayInfo, selectedCountry]);
+
+  const weeklySentCount = weeklySentBuyers.length;
+
+  // Antrean Target 25 New Lead (Dynamic Weekly Outreach Focus)
+  // Memprioritaskan 25 data New Lead teratas yang sudah memiliki alamat email valid
+  const targetQueue = useMemo(() => {
+    return buyers
+      .filter((b) => {
+        if (b.pipeline_status !== "New Lead") return false;
+        // Wajib memiliki email
+        const hasEmail = Boolean(b.email && b.email.trim().includes("@"));
+        if (!hasEmail) return false;
+
+        // Ikuti filter negara jika aktif (misal "Egypt")
+        if (selectedCountry !== "ALL") {
+          if (
+            (b.country || "").trim().toLowerCase() !==
+            selectedCountry.toLowerCase()
+          ) {
+            return false;
+          }
+        }
+
+        // Ikuti filter sektor jika aktif
+        if (selectedSector === "Bumi Sari Lokal") {
+          if (!b.sectors?.includes("Bumi Sari Lokal")) return false;
+        } else if (selectedSector === "Karaya Living") {
+          if (!b.sectors?.includes("Karaya Living")) return false;
+        } else if (selectedSector === "CROSS_SECTOR") {
+          if (
+            !(
+              b.sectors?.includes("Bumi Sari Lokal") &&
+              b.sectors?.includes("Karaya Living")
+            )
+          ) {
+            return false;
+          }
+        }
+
+        // Ikuti filter tag produk jika aktif
+        if (selectedProductTag !== "ALL") {
+          if (!b.product_tags?.includes(selectedProductTag)) return false;
+        }
+
+        return true;
+      })
+      .slice(0, 25);
+  }, [buyers, selectedCountry, selectedSector, selectedProductTag]);
+
+  const targetQueueMap = useMemo(() => {
+    const map = new Map<string, number>();
+    targetQueue.forEach((b, idx) => {
+      map.set(b.id, idx + 1);
+    });
+    return map;
+  }, [targetQueue]);
+
   const filteredBuyers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+
+    // Mode Antrean Target: langsung tampilkan 25 data target
+    if (showTargetQueueOnly) {
+      if (!q) return targetQueue;
+      return targetQueue.filter((b) => {
+        const haystack = [
+          b.company_name,
+          b.normalized_name,
+          b.company_domain || "",
+          b.country,
+          b.city,
+          b.pic_name,
+          b.email,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(q);
+      });
+    }
 
     let basePool = buyers;
     if (selectedTimeRange === "CURRENT_MONDAY") {
@@ -268,6 +375,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     selectedProductTag,
     selectedCountry,
     selectedStatus,
+    showTargetQueueOnly,
+    targetQueue,
   ]);
 
   const hasActiveFilters =
@@ -276,7 +385,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     selectedProductTag !== "ALL" ||
     selectedCountry !== "ALL" ||
     selectedStatus !== "ALL" ||
-    selectedTimeRange !== "ALL";
+    selectedTimeRange !== "ALL" ||
+    showTargetQueueOnly;
 
   const resetAllFilters = () => {
     setSearchQuery("");
@@ -285,6 +395,20 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     setSelectedCountry("ALL");
     setSelectedStatus("ALL");
     setSelectedTimeRange("ALL");
+    setShowTargetQueueOnly(false);
+  };
+
+  const handleOpenOutreachEmail = (buyer: BuyerRecord) => {
+    if (!buyer.email) return;
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+      buyer.email
+    )}`;
+    window.open(gmailUrl, "_blank", "noopener,noreferrer");
+
+    // Jika buyer masih berstatus "New Lead", tawarkan prompt cepat untuk auto-update ke "Cold Outreach Sent"
+    if (buyer.pipeline_status === "New Lead") {
+      setOutreachConfirmBuyer(buyer);
+    }
   };
 
   const handleExportWeeklyMonday = () => {
@@ -552,6 +676,92 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           onSelectStatus={setSelectedStatus}
         />
 
+        {/* Weekly Outreach Campaign & Target 25 Bar */}
+        <section
+          aria-label="Target Outreach Mingguan"
+          className="glass-card p-4 border border-amber-400/20 bg-gradient-to-r from-amber-500/[0.05] via-transparent to-indigo-500/[0.04]"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-2 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex h-2 w-2 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
+                </span>
+                <span className="font-mono-label text-amber-300 text-xs">
+                  TARGET OUTREACH MINGGU INI
+                </span>
+                <span className="text-white/30 text-xs">•</span>
+                <span className="text-xs text-white/70">
+                  Target: <strong>25 Kontak</strong> / Minggu
+                </span>
+                {selectedCountry !== "ALL" && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-200 border border-amber-400/30">
+                    Fokus Pasar: <strong>{selectedCountry}</strong>
+                  </span>
+                )}
+                {selectedSector !== "ALL" && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/15 text-indigo-200 border border-indigo-400/30">
+                    Sektor: {selectedSector}
+                  </span>
+                )}
+              </div>
+
+              {/* Progress & Stat */}
+              <div className="flex items-center gap-3">
+                <div className="flex items-baseline gap-1.5 shrink-0">
+                  <span className="font-display text-2xl font-semibold text-white">
+                    {weeklySentCount}
+                  </span>
+                  <span className="text-sm text-white/45 font-mono">/ 25</span>
+                  <span className="text-xs text-emerald-400 font-medium ml-1">
+                    ({Math.min(100, Math.round((weeklySentCount / 25) * 100))}%)
+                  </span>
+                </div>
+
+                <div className="flex-1 max-w-sm h-2.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((weeklySentCount / 25) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+
+                <span className="text-xs text-white/50 hidden sm:inline">
+                  {Math.max(0, 25 - weeklySentCount)} data lagi menuju target
+                </span>
+              </div>
+            </div>
+
+            {/* Quick Actions & Queue Toggle */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTargetQueueOnly((prev) => !prev)}
+                className={`py-2 px-3.5 rounded-xl text-xs font-medium transition cursor-pointer flex items-center gap-2 border ${
+                  showTargetQueueOnly
+                    ? "bg-amber-400 text-black border-amber-300 font-semibold shadow-lg shadow-amber-500/20"
+                    : "bg-white/5 hover:bg-white/10 text-white/80 border-white/12"
+                }`}
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>
+                  {showTargetQueueOnly
+                    ? "Tampilkan Semua Buyer"
+                    : `Tampilkan 25 Antrean Target (${targetQueue.length})`}
+                </span>
+                {showTargetQueueOnly && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-black ml-0.5" />
+                )}
+              </button>
+            </div>
+          </div>
+        </section>
+
         {/* Sleek Single-Row Filter Bar */}
         <section
           aria-label="Pencarian dan Filter Buyer"
@@ -690,6 +900,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 Showing{" "}
                 <strong className="text-white">{filteredBuyers.length}</strong>{" "}
                 of {buyers.length} buyers
+                {showTargetQueueOnly && ` • 🎯 Mode: 25 Antrean Target`}
+                {selectedCountry !== "ALL" && ` • Negara: ${selectedCountry}`}
                 {selectedStatus !== "ALL" && ` • Status: ${selectedStatus}`}
                 {selectedTimeRange === "CURRENT_MONDAY" &&
                   ` • Periode: ${currentMondayInfo.label}`}
@@ -788,22 +1000,49 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                         dotColor: "bg-amber-400",
                       };
 
+                    const queueRank = targetQueueMap.get(buyer.id);
+                    const isTarget = Boolean(queueRank);
+                    const isNewLead = buyer.pipeline_status === "New Lead";
+
                     return (
                       <tr
                         key={buyer.id}
-                        className="group hover:bg-white/[0.03] transition align-top"
+                        className={`group transition align-top ${
+                          isTarget
+                            ? "bg-amber-500/[0.04] hover:bg-amber-500/[0.08]"
+                            : "hover:bg-white/[0.03]"
+                        }`}
                       >
                         {/* Company & Domain */}
                         <th
                           scope="row"
-                          className="py-4 px-5 font-normal text-left sticky left-0 z-10 bg-[#0b101d] group-hover:bg-[#111729] transition border-r border-white/5"
+                          className={`py-4 px-5 font-normal text-left sticky left-0 z-10 transition border-r border-white/5 ${
+                            isTarget
+                              ? "bg-[#101625] group-hover:bg-[#151c2e] border-l-4 border-l-amber-400"
+                              : "bg-[#0b101d] group-hover:bg-[#111729]"
+                          }`}
                         >
-                          <div className="font-display font-medium text-white text-[15px] leading-snug">
-                            {buyer.company_name}
+                          <div className="flex items-center gap-2">
+                            <div className="font-display font-medium text-white text-[15px] leading-snug">
+                              {buyer.company_name}
+                            </div>
+                            {queueRank && (
+                              <span
+                                title={`Target Outreach #${queueRank} Minggu Ini`}
+                                className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-400 text-black shrink-0 tracking-wider"
+                              >
+                                #{queueRank} TARGET
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1 flex items-center gap-2 font-mono text-xs text-white/40">
                             {buyer.company_domain && (
                               <span>{buyer.company_domain}</span>
+                            )}
+                            {isNewLead && !buyer.email && (
+                              <span className="text-amber-400/80 font-sans text-[11px]">
+                                ⚠️ Email belum ada
+                              </span>
                             )}
                             {buyer.created_at && (
                               <span className="text-[10px] text-white/30">
@@ -950,17 +1189,19 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             )}
 
                             {buyer.email && (
-                              <a
-                                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-                                  buyer.email
-                                )}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOutreachEmail(buyer)}
                                 title={`Kirim email ke ${buyer.email} (Gmail)`}
-                                className="p-1.5 rounded-lg text-white/45 hover:text-indigo-300 hover:bg-white/8 transition"
+                                className={`inline-flex items-center gap-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                                  isTarget
+                                    ? "bg-amber-400 text-black hover:bg-amber-300 font-semibold shadow-sm px-2.5 py-1"
+                                    : "p-1.5 text-white/45 hover:text-indigo-300 hover:bg-white/8"
+                                }`}
                               >
                                 <Mail className="w-4 h-4" />
-                              </a>
+                                {isTarget && <span>Kirim Email</span>}
+                              </button>
                             )}
 
                             {buyer.whatsapp && (() => {
@@ -1027,6 +1268,51 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           </div>
         </section>
       </main>
+
+      {/* Floating Prompt Konfirmasi Auto-Update Status Outreach */}
+      {outreachConfirmBuyer && (
+        <div className="fixed inset-x-0 bottom-6 z-50 flex justify-center px-4 animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <div className="glass-card border border-amber-400/40 bg-[#0d1322]/95 backdrop-blur-xl p-4 rounded-2xl shadow-2xl flex items-center gap-4 max-w-lg w-full">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+              <Mail className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[11px] font-mono text-amber-300 tracking-wider">
+                OUTREACH DIBUKA DI GMAIL
+              </div>
+              <div className="text-sm font-medium text-white truncate">
+                {outreachConfirmBuyer.company_name}
+              </div>
+              <div className="text-xs text-white/50 truncate">
+                {outreachConfirmBuyer.email} • Ubah status ke Cold Outreach Sent?
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setOutreachConfirmBuyer(null)}
+                className="btn-lustro-secondary text-xs py-1.5 px-3"
+              >
+                Nanti
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleQuickStatusChange(
+                    outreachConfirmBuyer,
+                    "Cold Outreach Sent"
+                  );
+                  setOutreachConfirmBuyer(null);
+                }}
+                className="py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-semibold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Tandai Terkirim</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <BuyerFormModal
