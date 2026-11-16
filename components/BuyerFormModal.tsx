@@ -19,7 +19,7 @@ import {
   saveBuyerRecord,
   UpsertBuyerInput,
 } from "@/lib/supabase";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check, Clock, X } from "lucide-react";
 
 interface BuyerFormModalProps {
   isOpen: boolean;
@@ -57,6 +57,7 @@ export default function BuyerFormModal({
   const [productTags, setProductTags] = useState<string[]>([]);
   const [pipelineStatus, setPipelineStatus] =
     useState<PipelineStatus>("New Lead");
+  const [lastEmailAt, setLastEmailAt] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
 
   const [duplicateMatches, setDuplicateMatches] = useState<
@@ -87,6 +88,7 @@ export default function BuyerFormModal({
       );
       setProductTags(initialBuyer.product_tags || []);
       setPipelineStatus(initialBuyer.pipeline_status || "New Lead");
+      setLastEmailAt(initialBuyer.last_email_at || null);
       setNotes(initialBuyer.notes || "");
       setDuplicateMatches([]);
     } else {
@@ -102,6 +104,7 @@ export default function BuyerFormModal({
       setSectors(["Bumi Sari Lokal"]);
       setProductTags([]);
       setPipelineStatus("New Lead");
+      setLastEmailAt(null);
       setNotes("");
       setDuplicateMatches([]);
     }
@@ -259,6 +262,7 @@ export default function BuyerFormModal({
         sectors: inferSectorsFromProductTags(productTags, sectors),
         product_tags: productTags,
         pipeline_status: pipelineStatus,
+        last_email_at: lastEmailAt,
         notes,
         created_by: editingBuyer?.created_by || currentUserEmail,
       };
@@ -581,6 +585,15 @@ export default function BuyerFormModal({
                 </option>
               ))}
             </select>
+            {lastEmailAt && (
+              <div className="text-[11px] text-white/50 mt-1.5 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>
+                  Terakhir di-email:{" "}
+                  {new Date(lastEmailAt).toLocaleString("id-ID")}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

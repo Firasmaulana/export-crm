@@ -10,6 +10,7 @@ export type PipelineStatus =
   | "Negotiation"
   | "Deal / Active Buyer"
   | "Not Interested"
+  | "Email Diblokir / Ditolak"
   | "Visited Booth / Warm"; // Backwards compatibility untuk data warisan di database
 
 export interface BuyerRecord {
@@ -28,6 +29,7 @@ export interface BuyerRecord {
   sectors: SectorName[];
   product_tags: string[];
   pipeline_status: PipelineStatus;
+  last_email_at?: string | null;
   notes: string;
   created_by: string;
   created_at: string;
@@ -142,5 +144,11 @@ export const PIPELINE_STATUSES: {
     label: "Not Interested",
     colorClass: "bg-rose-500/12 text-rose-300 border-rose-400/20",
     dotColor: "bg-rose-400",
+  },
+  {
+    value: "Email Diblokir / Ditolak",
+    label: "Email Diblokir / Ditolak",
+    colorClass: "bg-red-500/15 text-red-300 border-red-500/30",
+    dotColor: "bg-red-500",
   },
 ];

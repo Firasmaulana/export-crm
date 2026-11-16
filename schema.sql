@@ -42,9 +42,11 @@ CREATE TABLE IF NOT EXISTS public.buyers (
       'Sample Requested',
       'Negotiation',
       'Deal / Active Buyer',
-      'Not Interested'
+      'Not Interested',
+      'Email Diblokir / Ditolak'
     )
   ),
+  last_email_at TIMESTAMPTZ,
   notes TEXT DEFAULT '',
   created_by TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

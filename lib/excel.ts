@@ -189,7 +189,10 @@ export function normalizePipelineStatus(
   if (/sample/i.test(trimmed)) return "Sample Requested";
   if (/nego/i.test(trimmed)) return "Negotiation";
   if (/deal|active|closing|won/i.test(trimmed)) return "Deal / Active Buyer";
-  if (/not\s*interested|tidak\s*tertarik|reject|lost|tolak/i.test(trimmed)) return "Not Interested";
+  if (/blokir|bounce|block|tolak|reject|failed|mailer-daemon/i.test(trimmed)) {
+    return "Email Diblokir / Ditolak";
+  }
+  if (/not\s*interested|tidak\s*tertarik|lost/i.test(trimmed)) return "Not Interested";
   if (/visited|booth/i.test(trimmed)) return "Cold Outreach Sent";
 
   return "New Lead";
@@ -442,6 +445,9 @@ export function exportBuyersToExcel(
     Sektor: (b.sectors || []).join(", "),
     "Product Tags": (b.product_tags || []).join(", "),
     "Pipeline Status": b.pipeline_status,
+    "Terakhir Di-email": b.last_email_at
+      ? new Date(b.last_email_at).toLocaleString("id-ID")
+      : "",
     PIC: b.pic_name,
     Email: b.email,
     WhatsApp: b.whatsapp || "",
@@ -470,6 +476,7 @@ export function exportBuyersToExcel(
     { wch: 28 }, // Sektor
     { wch: 48 }, // Product Tags
     { wch: 22 }, // Pipeline Status
+    { wch: 22 }, // Terakhir Di-email
     { wch: 22 }, // PIC
     { wch: 30 }, // Email
     { wch: 20 }, // WhatsApp

@@ -32,6 +32,7 @@ import TeamApprovalModal from "./TeamApprovalModal";
 import {
   Calendar,
   Check,
+  Clock,
   Download,
   Edit3,
   ExternalLink,
@@ -84,6 +85,48 @@ export function isBuyerSectorsAndProductsVerified(b: BuyerRecord): boolean {
   );
 
   return validCustomTags.length > 0;
+}
+
+/**
+ * Memformat waktu terakhir kali buyer di-email menjadi teks yang ramah dibaca.
+ */
+export function formatLastEmailTime(
+  isoString: string | null | undefined
+): string {
+  if (!isoString) return "Belum di-email";
+  const date = new Date(isoString);
+  if (isNaN(date.getTime())) return "Belum di-email";
+
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  const timeStr = date.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  if (diffHours < 1) {
+    const diffMins = Math.max(1, Math.floor(diffMs / (1000 * 60)));
+    return `${diffMins} mnt lalu`;
+  }
+  if (diffHours < 24 && date.getDate() === now.getDate()) {
+    return `Hari ini, ${timeStr}`;
+  }
+  if (
+    diffDays === 1 ||
+    (diffHours < 48 && date.getDate() === now.getDate() - 1)
+  ) {
+    return `Kemarin, ${timeStr}`;
+  }
+  if (diffDays < 7) {
+    return `${diffDays} hari lalu`;
+  }
+  return date.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+  });
 }
 
 interface CrmDashboardProps {
@@ -521,9 +564,25 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     newStatus: PipelineStatus
   ) => {
     try {
-      const updated = await updateBuyerStatusOrNotes(buyer.id, {
+      const isOutreachStatus = [
+        "Cold Outreach Sent",
+        "Email 2",
+        "Email 3",
+        "Email 4",
+      ].includes(newStatus);
+
+      const updates: {
+        pipeline_status: PipelineStatus;
+        last_email_at?: string;
+      } = {
         pipeline_status: newStatus,
-      });
+      };
+
+      if (isOutreachStatus) {
+        updates.last_email_at = new Date().toISOString();
+      }
+
+      const updated = await updateBuyerStatusOrNotes(buyer.id, updates);
       setBuyers((prev) =>
         prev.map((b) => (b.id === buyer.id ? updated : b))
       );
@@ -1242,6 +1301,40 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             >
                               {buyer.notes}
                             </p>
+                          )}
+
+                          {/* Waktu Terakhir Di-email */}
+                          {buyer.last_email_at ? (
+                            <div
+                              title={`Waktu terakhir di-email: ${new Date(
+                                buyer.last_email_at
+                              ).toLocaleString("id-ID")}`}
+                              className="flex items-center gap-1 text-[11px] text-cyan-300/85 mt-1.5 font-sans"
+                            >
+                              <Clock className="w-3 h-3 text-cyan-400 shrink-0" />
+                              <span>
+                                Di-email:{" "}
+                                {formatLastEmailTime(buyer.last_email_at)}
+                              </span>
+                            </div>
+                          ) : buyer.pipeline_status !== "New Lead" &&
+                            buyer.updated_at ? (
+                            <div
+                              title={`Waktu pembaruan: ${new Date(
+                                buyer.updated_at
+                              ).toLocaleString("id-ID")}`}
+                              className="flex items-center gap-1 text-[11px] text-white/40 mt-1.5 font-sans"
+                            >
+                              <Clock className="w-3 h-3 text-white/30 shrink-0" />
+                              <span>
+                                Di-email:{" "}
+                                {formatLastEmailTime(buyer.updated_at)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-white/25 mt-1.5 font-sans">
+                              Belum di-email
+                            </div>
                           )}
                         </td>
 

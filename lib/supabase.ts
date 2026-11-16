@@ -171,6 +171,7 @@ export interface UpsertBuyerInput {
   sectors: SectorName[];
   product_tags: string[];
   pipeline_status: PipelineStatus;
+  last_email_at?: string | null;
   notes: string;
   created_by: string;
 }
@@ -278,28 +279,44 @@ export async function saveBuyerRecord(
         sectors: uniqueSectors,
         product_tags: uniqueTags,
         pipeline_status: input.pipeline_status,
+        last_email_at: input.last_email_at || null,
         notes: input.notes.trim(),
         created_by: input.created_by.trim(),
       };
 
-      const { data, error } = await supabase
+      let insertRes = await supabase
         .from("buyers")
         .insert([payload])
         .select("*")
         .single();
 
-      if (error) {
-        if (error.code === "23505") {
+      if (insertRes.error) {
+        // Fallback retry jika kolom last_email_at belum dibuat di Supabase
+        if (
+          insertRes.error.code === "42703" ||
+          insertRes.error.message.includes("last_email_at")
+        ) {
+          const { last_email_at, ...safePayload } = payload;
+          insertRes = await supabase
+            .from("buyers")
+            .insert([safePayload])
+            .select("*")
+            .single();
+        }
+      }
+
+      if (insertRes.error) {
+        if (insertRes.error.code === "23505") {
           throw new Error(
             "DUPLICATE_DETECTED: Constraint Database menolak penyimpanan karena Nama Perusahaan atau Domain sudah terdaftar."
           );
         }
-        throw new Error(error.message);
+        throw new Error(insertRes.error.message);
       }
 
-      return { record: data as BuyerRecord, action: "created" };
+      return { record: insertRes.data as BuyerRecord, action: "created" };
     } else {
-      const payload = {
+      const payload: Record<string, unknown> = {
         company_name: input.company_name.trim(),
         normalized_name,
         company_domain,
@@ -318,23 +335,43 @@ export async function saveBuyerRecord(
         updated_at: nowIso,
       };
 
-      const { data, error } = await supabase
+      if (input.last_email_at !== undefined) {
+        payload.last_email_at = input.last_email_at;
+      }
+
+      let updateRes = await supabase
         .from("buyers")
         .update(payload)
         .eq("id", input.id)
         .select("*")
         .single();
 
-      if (error) {
-        if (error.code === "23505") {
+      if (updateRes.error) {
+        // Fallback retry jika kolom last_email_at belum dibuat di Supabase
+        if (
+          updateRes.error.code === "42703" ||
+          updateRes.error.message.includes("last_email_at")
+        ) {
+          delete payload.last_email_at;
+          updateRes = await supabase
+            .from("buyers")
+            .update(payload)
+            .eq("id", input.id)
+            .select("*")
+            .single();
+        }
+      }
+
+      if (updateRes.error) {
+        if (updateRes.error.code === "23505") {
           throw new Error(
             "DUPLICATE_DETECTED: Perubahan ini bentrok dengan Nama Perusahaan atau Domain buyer lain yang sudah ada."
           );
         }
-        throw new Error(error.message);
+        throw new Error(updateRes.error.message);
       }
 
-      return { record: data as BuyerRecord, action: "updated" };
+      return { record: updateRes.data as BuyerRecord, action: "updated" };
     }
   }
 
@@ -571,26 +608,65 @@ export async function mergeImportedBuyersToDb(
 
 export async function updateBuyerStatusOrNotes(
   id: string,
-  updates: { pipeline_status?: PipelineStatus; notes?: string }
+  updates: {
+    pipeline_status?: PipelineStatus;
+    notes?: string;
+    last_email_at?: string | null;
+  }
 ): Promise<BuyerRecord> {
   const nowIso = new Date().toISOString();
+  const effectiveUpdates: Record<string, unknown> = {
+    ...updates,
+    updated_at: nowIso,
+  };
+
+  // Otomatis catat last_email_at jika status diubah ke outreach dan last_email_at belum ditentukan
+  if (
+    updates.pipeline_status &&
+    [
+      "Cold Outreach Sent",
+      "Email 2",
+      "Email 3",
+      "Email 4",
+      "Email Diblokir / Ditolak",
+    ].includes(updates.pipeline_status) &&
+    updates.last_email_at === undefined
+  ) {
+    effectiveUpdates.last_email_at = nowIso;
+  }
+
   if (supabase) {
-    const { data, error } = await supabase
+    let res = await supabase
       .from("buyers")
-      .update({ ...updates, updated_at: nowIso })
+      .update(effectiveUpdates)
       .eq("id", id)
       .select("*")
       .single();
 
-    if (error) throw new Error(error.message);
-    return data as BuyerRecord;
+    // Fallback jika kolom last_email_at belum ada di tabel Supabase
+    if (
+      res.error &&
+      (res.error.code === "42703" ||
+        res.error.message.includes("last_email_at"))
+    ) {
+      delete effectiveUpdates.last_email_at;
+      res = await supabase
+        .from("buyers")
+        .update(effectiveUpdates)
+        .eq("id", id)
+        .select("*")
+        .single();
+    }
+
+    if (res.error) throw new Error(res.error.message);
+    return res.data as BuyerRecord;
   }
 
   const current = getLocalBuyers();
   let updated: BuyerRecord | null = null;
   const next = current.map((b) => {
     if (b.id !== id) return b;
-    updated = { ...b, ...updates, updated_at: nowIso };
+    updated = { ...b, ...effectiveUpdates, updated_at: nowIso } as BuyerRecord;
     return updated;
   });
   if (!updated) throw new Error("Buyer tidak ditemukan");
