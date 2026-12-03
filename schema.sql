@@ -43,10 +43,16 @@ CREATE TABLE IF NOT EXISTS public.buyers (
       'Negotiation',
       'Deal / Active Buyer',
       'Not Interested',
-      'Email Diblokir / Ditolak'
+      'Email Diblokir / Ditolak',
+      'Tidak Cocok'
     )
   ),
   last_email_at TIMESTAMPTZ,
+  ai_verdict TEXT CHECK (ai_verdict IN ('Cocok', 'Tidak Cocok', 'Perlu Cek Manual')),
+  ai_confidence TEXT CHECK (ai_confidence IN ('Tinggi', 'Sedang', 'Rendah')),
+  ai_summary TEXT DEFAULT '',
+  ai_checked_at TIMESTAMPTZ,
+  ai_provider TEXT DEFAULT '',
   notes TEXT DEFAULT '',
   created_by TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

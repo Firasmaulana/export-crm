@@ -1,5 +1,12 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { BuyerRecord, PipelineStatus, SectorName } from "./constants";
+import {
+  AiConfidence,
+  AiVerdict,
+  ALL_PRODUCTS,
+  BuyerRecord,
+  PipelineStatus,
+  SectorName,
+} from "./constants";
 import {
   extractRootDomain,
   findDuplicateBuyers,
@@ -672,6 +679,206 @@ export async function updateBuyerStatusOrNotes(
   if (!updated) throw new Error("Buyer tidak ditemukan");
   saveLocalBuyers(next);
   return updated;
+}
+
+export interface AiBuyerAnalysisPayload {
+  verdict: AiVerdict;
+  confidence: AiConfidence;
+  sectors: SectorName[];
+  product_tags: string[];
+  summary: string;
+  reason: string;
+  suggested_country?: string;
+  suggested_email?: string;
+  suggested_whatsapp?: string;
+  provider: string;
+}
+
+function isPlaceholderProductTag(tag: string): boolean {
+  const t = tag.trim().toLowerCase();
+  if (!t) return true;
+  if (/^sheet\s*\d*$/i.test(t)) return true;
+  if (/\.xlsx?$/i.test(t) || /\.csv$/i.test(t)) return true;
+  if (t === "database" || t.startsWith("database.")) return true;
+  if (t === "unnamed" || t.startsWith("unnamed:")) return true;
+  return false;
+}
+
+function mergeAiNote(existingNotes: string, verdict: AiVerdict, summary: string, reason: string): string {
+  const cleanSummary = [summary, reason].filter(Boolean).join(" — ").trim();
+  const aiLine = `[AI: ${verdict}] ${cleanSummary}`;
+
+  const cleanedExisting = (existingNotes || "")
+    .replace(/^\[AI:[^\]]+\][^\n]*(\n|$)/i, "")
+    .trim();
+
+  if (!cleanedExisting) return aiLine;
+  // Jika catatan lama hanya pesan default hasil import, ganti langsung agar bersih
+  if (/^Imported dari file /i.test(cleanedExisting)) {
+    return `${aiLine}\n${cleanedExisting}`;
+  }
+  return `${aiLine}\n${cleanedExisting}`;
+}
+
+/**
+ * Menerapkan hasil analisis AI ke 1 record buyer secara aman:
+ * - Tidak menimpa negara/email/whatsapp yang sudah terisi sebelumnya.
+ * - Tidak mengubah status buyer yang sudah masuk tahap outreach/nego/deal.
+ * - Fallback otomatis bila kolom ai_* belum dimigrasi di Supabase.
+ */
+export async function applyAiBuyerAnalysis(
+  buyer: BuyerRecord,
+  analysis: AiBuyerAnalysisPayload
+): Promise<{ record: BuyerRecord; migrationNotice?: string }> {
+  const nowIso = new Date().toISOString();
+
+  // Validasi ketat sektor & produk dari hasil AI
+  const validAiTags = Array.from(
+    new Set((analysis.product_tags || []).filter((t) => ALL_PRODUCTS.includes(t)))
+  );
+  const existingValidTags = (buyer.product_tags || []).filter(
+    (t) => !isPlaceholderProductTag(t)
+  );
+
+  let nextTags = existingValidTags;
+  let nextSectors: SectorName[] = buyer.sectors || [];
+
+  if (analysis.verdict === "Cocok" && validAiTags.length > 0) {
+    nextTags = Array.from(new Set([...existingValidTags, ...validAiTags]));
+    const validAiSectors = (analysis.sectors || []).filter(
+      (s): s is SectorName => s === "Bumi Sari Lokal" || s === "Karaya Living"
+    );
+    nextSectors = inferSectorsFromProductTags(nextTags, validAiSectors);
+  } else if (analysis.verdict === "Tidak Cocok") {
+    // Bersihkan placeholder Sheet1 agar tidak membingungkan
+    nextTags = existingValidTags;
+    if (nextTags.length === 0) {
+      nextSectors = [];
+    }
+  }
+
+  // Hanya ubah pipeline_status jika saat ini masih "New Lead"
+  let nextStatus: PipelineStatus = buyer.pipeline_status;
+  if (buyer.pipeline_status === "New Lead" && analysis.verdict === "Tidak Cocok") {
+    nextStatus = "Tidak Cocok";
+  }
+
+  // Hanya lengkapi country / email / whatsapp jika saat ini kosong
+  const nextCountry =
+    buyer.country && buyer.country.trim()
+      ? buyer.country
+      : (analysis.suggested_country || "").trim();
+
+  const nextEmail =
+    buyer.email && buyer.email.trim()
+      ? buyer.email
+      : (analysis.suggested_email || "").trim();
+
+  const nextWhatsapp =
+    buyer.whatsapp && buyer.whatsapp.trim()
+      ? buyer.whatsapp
+      : (analysis.suggested_whatsapp || "").trim();
+
+  const nextNotes = mergeAiNote(
+    buyer.notes || "",
+    analysis.verdict,
+    analysis.summary,
+    analysis.reason
+  );
+
+  const fullSummaryText = [analysis.summary, analysis.reason]
+    .filter(Boolean)
+    .join(" — ")
+    .slice(0, 500);
+
+  const updatePayload: Record<string, unknown> = {
+    sectors: nextSectors,
+    product_tags: nextTags,
+    pipeline_status: nextStatus,
+    country: nextCountry,
+    email: nextEmail,
+    whatsapp: nextWhatsapp,
+    notes: nextNotes,
+    ai_verdict: analysis.verdict,
+    ai_confidence: analysis.confidence,
+    ai_summary: fullSummaryText,
+    ai_checked_at: nowIso,
+    ai_provider: analysis.provider,
+    updated_at: nowIso,
+  };
+
+  if (supabase) {
+    let migrationNotice: string | undefined;
+    let res = await supabase
+      .from("buyers")
+      .update(updatePayload)
+      .eq("id", buyer.id)
+      .select("*")
+      .single();
+
+    // Fallback 1: kolom ai_* belum ditambahkan di Supabase
+    if (
+      res.error &&
+      (res.error.code === "42703" || /ai_(verdict|confidence|summary|checked_at|provider)/i.test(res.error.message))
+    ) {
+      migrationNotice =
+        "Kolom AI di Supabase belum dibuat. Hasil tetap disimpan ke Sektor, Produk, dan Catatan — jalankan SQL migrasi agar badge AI tersimpan permanen.";
+      delete updatePayload.ai_verdict;
+      delete updatePayload.ai_confidence;
+      delete updatePayload.ai_summary;
+      delete updatePayload.ai_checked_at;
+      delete updatePayload.ai_provider;
+
+      res = await supabase
+        .from("buyers")
+        .update(updatePayload)
+        .eq("id", buyer.id)
+        .select("*")
+        .single();
+    }
+
+    // Fallback 2: constraint status 'Tidak Cocok' belum ditambahkan di Supabase
+    if (
+      res.error &&
+      (res.error.code === "23514" || /pipeline_status/i.test(res.error.message)) &&
+      updatePayload.pipeline_status === "Tidak Cocok"
+    ) {
+      migrationNotice =
+        "Status 'Tidak Cocok' belum terdaftar di CHECK constraint Supabase. Sementara dialihkan ke 'Not Interested' — jalankan SQL migrasi di Supabase SQL Editor.";
+      updatePayload.pipeline_status = "Not Interested";
+      res = await supabase
+        .from("buyers")
+        .update(updatePayload)
+        .eq("id", buyer.id)
+        .select("*")
+        .single();
+    }
+
+    if (res.error) throw new Error(res.error.message);
+
+    // Sertakan metadata AI di memori client meskipun kolom DB belum dimigrasi
+    const saved = {
+      ...(res.data as BuyerRecord),
+      ai_verdict: (res.data as BuyerRecord).ai_verdict ?? analysis.verdict,
+      ai_confidence: (res.data as BuyerRecord).ai_confidence ?? analysis.confidence,
+      ai_summary: (res.data as BuyerRecord).ai_summary ?? fullSummaryText,
+      ai_checked_at: (res.data as BuyerRecord).ai_checked_at ?? nowIso,
+      ai_provider: (res.data as BuyerRecord).ai_provider ?? analysis.provider,
+    };
+
+    return { record: saved, migrationNotice };
+  }
+
+  const current = getLocalBuyers();
+  let updated: BuyerRecord | null = null;
+  const next = current.map((b) => {
+    if (b.id !== buyer.id) return b;
+    updated = { ...b, ...updatePayload, updated_at: nowIso } as BuyerRecord;
+    return updated;
+  });
+  if (!updated) throw new Error("Buyer tidak ditemukan");
+  saveLocalBuyers(next);
+  return { record: updated };
 }
 
 export async function deleteBuyerRecord(id: string): Promise<void> {

@@ -11,6 +11,7 @@ import {
   SECTORS,
 } from "@/lib/constants";
 import {
+  applyAiBuyerAnalysis,
   deleteAllBuyers,
   deleteBuyerRecord,
   fetchAllBuyers,
@@ -18,12 +19,14 @@ import {
   supabase,
   updateBuyerStatusOrNotes,
 } from "@/lib/supabase";
+import { AiAnalysisOutputItem } from "@/lib/ai-providers";
 import {
   exportBuyersToExcel,
   filterBuyersByMondayRange,
   getMondayWeekRange,
 } from "@/lib/excel";
 import { AuthenticatedUser } from "./AuthGate";
+import AiScreeningModal from "./AiScreeningModal";
 import AnalyticsCards from "./AnalyticsCards";
 import BuyerFormModal from "./BuyerFormModal";
 import ExcelImportModal from "./ExcelImportModal";
@@ -37,12 +40,14 @@ import {
   Edit3,
   ExternalLink,
   Linkedin,
+  Loader2,
   LogOut,
   Mail,
   MessageCircle,
   Plus,
   Search,
   Settings2,
+  Sparkles,
   Target,
   Trash2,
   Upload,
@@ -155,6 +160,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   const [isBuyerModalOpen, setIsBuyerModalOpen] = useState(false);
   const [editingBuyer, setEditingBuyer] = useState<BuyerRecord | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [aiCheckingBuyerId, setAiCheckingBuyerId] = useState<string | null>(null);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState(false);
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
   const [pendingTeamCount, setPendingTeamCount] = useState(0);
@@ -279,11 +286,18 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   );
 
   // Outreach Tracker Mingguan (Target 25 / minggu, dihitung per hari Senin)
-  // Menghitung buyer yang sudah diproses outreach (bukan New Lead) sejak hari Senin minggu ini
+  // Menghitung buyer yang sudah diproses outreach (bukan New Lead dan bukan Tidak Cocok) sejak hari Senin minggu ini
   const weeklySentBuyers = useMemo(() => {
     return buyers.filter((b) => {
-      if (b.pipeline_status === "New Lead") return false;
-      const dateToCheck = b.updated_at
+      if (
+        b.pipeline_status === "New Lead" ||
+        b.pipeline_status === "Tidak Cocok"
+      ) {
+        return false;
+      }
+      const dateToCheck = b.last_email_at
+        ? new Date(b.last_email_at)
+        : b.updated_at
         ? new Date(b.updated_at)
         : new Date(b.created_at);
       if (isNaN(dateToCheck.getTime())) return false;
@@ -304,6 +318,18 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   }, [buyers, currentMondayInfo, selectedCountry]);
 
   const weeklySentCount = weeklySentBuyers.length;
+
+  // Jumlah New Lead yang belum diverifikasi produknya & belum dicek AI
+  const uncheckedAiCount = useMemo(
+    () =>
+      buyers.filter(
+        (b) =>
+          b.pipeline_status === "New Lead" &&
+          !isBuyerSectorsAndProductsVerified(b) &&
+          !b.ai_checked_at
+      ).length,
+    [buyers]
+  );
 
   // Antrean Target 25 New Lead (Dynamic Weekly Outreach Focus)
   // Memprioritaskan 25 data New Lead teratas yang SUDAH DICEK (email valid & sektor/produk terverifikasi)
@@ -594,6 +620,81 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     }
   };
 
+  const handleSingleAiCheck = async (buyer: BuyerRecord) => {
+    if (aiCheckingBuyerId) return;
+    setAiCheckingBuyerId(buyer.id);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (supabase) {
+        const { data } = await supabase.auth.getSession();
+        const token = data?.session?.access_token;
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch("/api/ai-analyze-buyers", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          buyers: [
+            {
+              id: buyer.id,
+              company_name: buyer.company_name,
+              country: buyer.country,
+              city: buyer.city,
+              website: buyer.website,
+              email: buyer.email,
+              whatsapp: buyer.whatsapp || "",
+              company_domain: buyer.company_domain,
+            },
+          ],
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        if (data?.code === "AI_NOT_CONFIGURED") {
+          setIsAiModalOpen(true);
+        }
+        throw new Error(data?.error || "Gagal menganalisis buyer dengan AI.");
+      }
+
+      const item: AiAnalysisOutputItem | undefined = data?.results?.[0];
+      if (!item) {
+        throw new Error("Respons AI kosong.");
+      }
+
+      const { record } = await applyAiBuyerAnalysis(buyer, {
+        verdict: item.verdict,
+        confidence: item.confidence,
+        sectors: item.sectors,
+        product_tags: item.product_tags,
+        summary: item.summary,
+        reason: item.reason,
+        suggested_country: item.suggested_country,
+        suggested_email: item.suggested_email,
+        suggested_whatsapp: item.suggested_whatsapp,
+        provider: item.provider,
+      });
+
+      setBuyers((prev) => prev.map((b) => (b.id === record.id ? record : b)));
+      showToast(
+        `AI (${item.provider}): "${buyer.company_name}" → ${item.verdict}${
+          item.product_tags.length > 0
+            ? ` (${item.product_tags.slice(0, 2).join(", ")})`
+            : ""
+        }`
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal menjalankan analisis AI."
+      );
+    } finally {
+      setAiCheckingBuyerId(null);
+    }
+  };
+
   const handleDeleteBuyer = async (buyer: BuyerRecord) => {
     const confirmed = window.confirm(
       `Hapus perusahaan "${buyer.company_name}" dari database?`
@@ -857,6 +958,19 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
             {/* Quick Actions & Queue Toggle */}
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAiModalOpen(true)}
+                title="Cek kecocokan website buyer secara otomatis menggunakan AI (Gemini / Groq / OpenRouter)"
+                className="py-2 px-3.5 rounded-xl text-xs font-medium transition cursor-pointer flex items-center gap-2 border bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border-indigo-400/35"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-300" />
+                <span>
+                  Analisis AI
+                  {uncheckedAiCount > 0 ? ` (${uncheckedAiCount} Belum Dicek)` : ""}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setShowTargetQueueOnly((prev) => !prev)}
@@ -1229,13 +1343,40 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             ))}
                           </div>
 
-                          {!isVerified && (
-                            <div className="mt-1.5">
+                          {!isVerified && buyer.pipeline_status !== "Tidak Cocok" && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               <span
                                 title="Sektor & Produk belum dicek (masih Sheet1 atau kosong)"
                                 className="text-[10px] font-mono text-amber-300/80 bg-amber-500/10 border border-amber-400/20 px-1.5 py-0.5 rounded inline-block"
                               >
                                 Perlu Cek Produk
+                              </span>
+                            </div>
+                          )}
+
+                          {buyer.ai_verdict && (
+                            <div className="mt-1.5">
+                              <span
+                                title={
+                                  buyer.ai_summary
+                                    ? `${buyer.ai_summary} (${buyer.ai_provider || "AI"})`
+                                    : `Hasil AI: ${buyer.ai_verdict}`
+                                }
+                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded inline-flex items-center gap-1 border ${
+                                  buyer.ai_verdict === "Cocok"
+                                    ? "text-emerald-300 bg-emerald-500/10 border-emerald-400/25"
+                                    : buyer.ai_verdict === "Tidak Cocok"
+                                    ? "text-zinc-300 bg-zinc-500/15 border-zinc-400/25"
+                                    : "text-amber-200 bg-amber-500/10 border-amber-400/25"
+                                }`}
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />
+                                <span>
+                                  AI: {buyer.ai_verdict}
+                                  {buyer.ai_confidence
+                                    ? ` (${buyer.ai_confidence})`
+                                    : ""}
+                                </span>
                               </span>
                             </div>
                           )}
@@ -1409,6 +1550,20 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
                             <button
                               type="button"
+                              onClick={() => handleSingleAiCheck(buyer)}
+                              disabled={aiCheckingBuyerId !== null}
+                              title="Cek website & kecocokan produk dengan AI"
+                              className="p-1.5 rounded-lg text-indigo-300/70 hover:text-indigo-200 hover:bg-indigo-500/15 transition cursor-pointer disabled:opacity-40"
+                            >
+                              {aiCheckingBuyerId === buyer.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Sparkles className="w-4 h-4" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => handleOpenEditBuyer(buyer)}
                               title="Edit"
                               className="p-1.5 rounded-lg text-white/45 hover:text-indigo-300 hover:bg-white/8 transition cursor-pointer"
@@ -1500,6 +1655,29 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
         onImportComplete={(allUpdatedBuyers, summaryText) => {
           setBuyers(allUpdatedBuyers);
           showToast(summaryText);
+          // Jika ada data baru yang belum diverifikasi produknya, langsung tawarkan modal AI Screening
+          const hasUnverified = allUpdatedBuyers.some(
+            (b) =>
+              b.pipeline_status === "New Lead" &&
+              !isBuyerSectorsAndProductsVerified(b) &&
+              !b.ai_checked_at
+          );
+          if (hasUnverified) {
+            setIsAiModalOpen(true);
+          }
+        }}
+      />
+
+      <AiScreeningModal
+        isOpen={isAiModalOpen}
+        allBuyers={buyers}
+        filteredBuyers={filteredBuyers}
+        isBuyerVerifiedFn={isBuyerSectorsAndProductsVerified}
+        onClose={() => setIsAiModalOpen(false)}
+        onBuyerUpdated={(updated) => {
+          setBuyers((prev) =>
+            prev.map((b) => (b.id === updated.id ? updated : b))
+          );
         }}
       />
 

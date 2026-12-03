@@ -1,5 +1,8 @@
 export type SectorName = "Bumi Sari Lokal" | "Karaya Living";
 
+export type AiVerdict = "Cocok" | "Tidak Cocok" | "Perlu Cek Manual";
+export type AiConfidence = "Tinggi" | "Sedang" | "Rendah";
+
 export type PipelineStatus =
   | "New Lead"
   | "Cold Outreach Sent"
@@ -11,6 +14,7 @@ export type PipelineStatus =
   | "Deal / Active Buyer"
   | "Not Interested"
   | "Email Diblokir / Ditolak"
+  | "Tidak Cocok"
   | "Visited Booth / Warm"; // Backwards compatibility untuk data warisan di database
 
 export interface BuyerRecord {
@@ -30,6 +34,11 @@ export interface BuyerRecord {
   product_tags: string[];
   pipeline_status: PipelineStatus;
   last_email_at?: string | null;
+  ai_verdict?: AiVerdict | null;
+  ai_confidence?: AiConfidence | null;
+  ai_summary?: string | null;
+  ai_checked_at?: string | null;
+  ai_provider?: string | null;
   notes: string;
   created_by: string;
   created_at: string;
@@ -150,5 +159,11 @@ export const PIPELINE_STATUSES: {
     label: "Email Diblokir / Ditolak",
     colorClass: "bg-red-500/15 text-red-300 border-red-500/30",
     dotColor: "bg-red-500",
+  },
+  {
+    value: "Tidak Cocok",
+    label: "Tidak Cocok",
+    colorClass: "bg-zinc-500/15 text-zinc-300 border-zinc-400/25",
+    dotColor: "bg-zinc-400",
   },
 ];
