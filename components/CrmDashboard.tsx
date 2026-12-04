@@ -56,8 +56,9 @@ import {
 } from "lucide-react";
 
 /**
- * Memeriksa apakah data buyer sudah diverifikasi sektor & produknya.
- * Mengabaikan data yang masih kosong, atau tag-nya sekadar nama sheet/file import seperti "Sheet1", "database.xlsx".
+ * Memeriksa apakah data buyer sudah diverifikasi sektor & produknya secara resmi.
+ * Hanya menganggap terverifikasi jika memiliki sektor valid DAN minimal 1 produk resmi
+ * dari katalog Bumi Sari Lokal / Karaya Living (mengabaikan "Sheet1", "Gmaps", "Website", "Instagram", dll.).
  */
 export function isBuyerSectorsAndProductsVerified(b: BuyerRecord): boolean {
   if (!b.sectors || b.sectors.length === 0) return false;
@@ -68,28 +69,7 @@ export function isBuyerSectorsAndProductsVerified(b: BuyerRecord): boolean {
 
   if (!b.product_tags || b.product_tags.length === 0) return false;
 
-  // Cek apakah ada minimal 1 produk resmi dari Bumi Sari Lokal atau Karaya Living
-  const hasRecognizedProduct = b.product_tags.some((tag) =>
-    ALL_PRODUCTS.includes(tag)
-  );
-  if (hasRecognizedProduct) return true;
-
-  // Cek apakah tag hanya placeholder sheet/file import
-  const isPlaceholderTag = (tag: string) => {
-    const t = tag.trim().toLowerCase();
-    if (!t) return true;
-    if (/^sheet\s*\d*$/i.test(t)) return true;
-    if (/\.xlsx?$/i.test(t) || /\.csv$/i.test(t)) return true;
-    if (t === "database" || t.startsWith("database.")) return true;
-    if (t === "unnamed" || t.startsWith("unnamed:")) return true;
-    return false;
-  };
-
-  const validCustomTags = b.product_tags.filter(
-    (tag) => !isPlaceholderTag(tag)
-  );
-
-  return validCustomTags.length > 0;
+  return b.product_tags.some((tag) => ALL_PRODUCTS.includes(tag));
 }
 
 /**

@@ -423,8 +423,8 @@ export function findDuplicateBuyers(
  * ke Product Tag resmi dan Sektor yang sesuai.
  */
 export function mapSheetNameToProductAndSector(sheetName: string): {
-  productTag: string;
-  sector: SectorName;
+  productTag: string | null;
+  sector: SectorName | null;
 } {
   const clean = sheetName.trim();
   const lower = clean.toLowerCase();
@@ -562,10 +562,11 @@ export function mapSheetNameToProductAndSector(sheetName: string): {
     return { productTag: exactKaraya, sector: "Karaya Living" };
   }
 
-  // Default fallback: gunakan nama sheet apa adanya di bawah Bumi Sari Lokal
+  // Jika nama sheet bukan nama produk resmi (misal "Sheet1", "Gmaps", "Website", "Instagram"),
+  // biarkan kosong agar nanti diisi otomatis oleh AI Screening atau dicek manual.
   return {
-    productTag: clean,
-    sector: "Bumi Sari Lokal",
+    productTag: null,
+    sector: null,
   };
 }
 

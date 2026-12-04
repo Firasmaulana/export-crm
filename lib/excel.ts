@@ -11,8 +11,8 @@ import { UpsertBuyerInput } from "./supabase";
 
 export interface SheetSummary {
   sheetName: string;
-  mappedProductTag: string;
-  mappedSector: SectorName;
+  mappedProductTag: string | null;
+  mappedSector: SectorName | null;
   rowCount: number;
 }
 
@@ -301,7 +301,9 @@ export function parseAndDeduplicateExcelBuffer(
             .split(/[,;]/)
             .map((t) => t.trim())
             .filter(Boolean)
-        : [mapping.productTag];
+        : mapping.productTag
+        ? [mapping.productTag]
+        : [];
 
       const rowSectors: SectorName[] = explicitSectorsStr
         ? (explicitSectorsStr
@@ -310,7 +312,9 @@ export function parseAndDeduplicateExcelBuffer(
             .filter(
               (s) => s === "Bumi Sari Lokal" || s === "Karaya Living"
             ) as SectorName[])
-        : [mapping.sector];
+        : mapping.sector
+        ? [mapping.sector]
+        : [];
 
       const company_domain = extractRootDomain(website, email) || null;
       const cleanEmail = email.trim().toLowerCase();
@@ -376,9 +380,11 @@ export function parseAndDeduplicateExcelBuffer(
           existing.company_domain = company_domain;
           byDomain.set(company_domain, existing);
         }
-        existing.notes = `Merged dari sheet: ${existing.sourceSheets.join(", ")}${
-          rawNotes ? ` — ${rawNotes}` : ""
-        }`;
+        if (rawNotes) {
+          existing.notes = existing.notes
+            ? `${existing.notes} — ${rawNotes}`
+            : rawNotes;
+        }
       } else {
         const pipeline_status: PipelineStatus = normalizePipelineStatus(rawStatus);
 
@@ -397,8 +403,7 @@ export function parseAndDeduplicateExcelBuffer(
           sectors: inferSectorsFromProductTags(rowTags, rowSectors),
           product_tags: Array.from(new Set(rowTags)),
           pipeline_status,
-          notes:
-            rawNotes || `Imported dari file ${fileName} (Sheet: ${sheetName})`,
+          notes: rawNotes || "",
           created_by: currentUserEmail || "import@bumisarilokal.com",
           sourceSheets: [sheetName],
         };

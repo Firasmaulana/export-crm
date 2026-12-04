@@ -694,36 +694,44 @@ export interface AiBuyerAnalysisPayload {
   provider: string;
 }
 
-function isPlaceholderProductTag(tag: string): boolean {
-  const t = tag.trim().toLowerCase();
+function isAutoImportBoilerplateNote(line: string): boolean {
+  const t = line.trim();
   if (!t) return true;
-  if (/^sheet\s*\d*$/i.test(t)) return true;
-  if (/\.xlsx?$/i.test(t) || /\.csv$/i.test(t)) return true;
-  if (t === "database" || t.startsWith("database.")) return true;
-  if (t === "unnamed" || t.startsWith("unnamed:")) return true;
+  if (/^Imported dari file /i.test(t)) return true;
+  if (/^Merged dari sheet:/i.test(t)) return true;
+  if (/^\[AI:[^\]]+\]/i.test(t)) return true;
   return false;
 }
 
-function mergeAiNote(existingNotes: string, verdict: AiVerdict, summary: string, reason: string): string {
-  const cleanSummary = [summary, reason].filter(Boolean).join(" — ").trim();
-  const aiLine = `[AI: ${verdict}] ${cleanSummary}`;
+function mergeAiNote(
+  existingNotes: string,
+  previousAiSummary: string | null | undefined,
+  summary: string,
+  reason: string
+): string {
+  const cleanAiText = [summary, reason].filter(Boolean).join(" — ").trim();
 
-  const cleanedExisting = (existingNotes || "")
-    .replace(/^\[AI:[^\]]+\][^\n]*(\n|$)/i, "")
-    .trim();
+  // Hapus baris bawaan import ("Imported dari file...", "Merged dari sheet:...") & ringkasan AI sebelumnya
+  const prevSummaryNorm = (previousAiSummary || "").trim().toLowerCase();
+  const keptLines = (existingNotes || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => {
+      if (isAutoImportBoilerplateNote(l)) return false;
+      if (prevSummaryNorm && l.toLowerCase() === prevSummaryNorm) return false;
+      return true;
+    });
 
-  if (!cleanedExisting) return aiLine;
-  // Jika catatan lama hanya pesan default hasil import, ganti langsung agar bersih
-  if (/^Imported dari file /i.test(cleanedExisting)) {
-    return `${aiLine}\n${cleanedExisting}`;
-  }
-  return `${aiLine}\n${cleanedExisting}`;
+  if (keptLines.length === 0) return cleanAiText;
+  return `${cleanAiText}\n${keptLines.join("\n")}`;
 }
 
 /**
  * Menerapkan hasil analisis AI ke 1 record buyer secara aman:
+ * - Membersihkan tag non-produk hasil import (seperti "Sheet1", "Gmaps", "Website", "Instagram").
  * - Tidak menimpa negara/email/whatsapp yang sudah terisi sebelumnya.
  * - Tidak mengubah status buyer yang sudah masuk tahap outreach/nego/deal.
+ * - Mengganti catatan bawaan "Imported dari file..." dengan ringkasan singkat perusahaan dari AI.
  * - Fallback otomatis bila kolom ai_* belum dimigrasi di Supabase.
  */
 export async function applyAiBuyerAnalysis(
@@ -732,29 +740,29 @@ export async function applyAiBuyerAnalysis(
 ): Promise<{ record: BuyerRecord; migrationNotice?: string }> {
   const nowIso = new Date().toISOString();
 
-  // Validasi ketat sektor & produk dari hasil AI
+  // Validasi ketat: hanya izinkan produk resmi dari katalog Bumi Sari Lokal / Karaya Living
   const validAiTags = Array.from(
     new Set((analysis.product_tags || []).filter((t) => ALL_PRODUCTS.includes(t)))
   );
-  const existingValidTags = (buyer.product_tags || []).filter(
-    (t) => !isPlaceholderProductTag(t)
+  const existingOfficialTags = (buyer.product_tags || []).filter((t) =>
+    ALL_PRODUCTS.includes(t)
   );
 
-  let nextTags = existingValidTags;
-  let nextSectors: SectorName[] = buyer.sectors || [];
+  let nextTags: string[] = [];
+  let nextSectors: SectorName[] = [];
 
   if (analysis.verdict === "Cocok" && validAiTags.length > 0) {
-    nextTags = Array.from(new Set([...existingValidTags, ...validAiTags]));
+    nextTags = Array.from(new Set([...existingOfficialTags, ...validAiTags]));
     const validAiSectors = (analysis.sectors || []).filter(
       (s): s is SectorName => s === "Bumi Sari Lokal" || s === "Karaya Living"
     );
     nextSectors = inferSectorsFromProductTags(nextTags, validAiSectors);
-  } else if (analysis.verdict === "Tidak Cocok") {
-    // Bersihkan placeholder Sheet1 agar tidak membingungkan
-    nextTags = existingValidTags;
-    if (nextTags.length === 0) {
-      nextSectors = [];
-    }
+  } else {
+    // Jika Tidak Cocok atau Perlu Cek Manual: bersihkan tag sampah ("Gmaps", "Website", "Instagram", "Sheet1")
+    // Pertahankan hanya jika sebelumnya sudah ada tag produk resmi yang dipilih manual
+    nextTags = existingOfficialTags;
+    nextSectors =
+      nextTags.length > 0 ? inferSectorsFromProductTags(nextTags, []) : [];
   }
 
   // Hanya ubah pipeline_status jika saat ini masih "New Lead"
@@ -781,7 +789,7 @@ export async function applyAiBuyerAnalysis(
 
   const nextNotes = mergeAiNote(
     buyer.notes || "",
-    analysis.verdict,
+    buyer.ai_summary,
     analysis.summary,
     analysis.reason
   );
