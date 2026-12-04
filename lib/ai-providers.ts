@@ -544,8 +544,7 @@ export async function analyzeBuyersBatchWithFallback(
         sectors: [],
         product_tags: [],
         summary: b.websiteRead.errorReason || "Website tidak dapat dibaca",
-        reason:
-          "AI tidak menebak karena isi website tidak terbaca. Silakan cek manual.",
+        reason: "Isi website tidak terbaca otomatis. Silakan cek manual.",
         suggested_country: "",
         suggested_email: b.websiteRead.foundEmails[0] || "",
         suggested_whatsapp: b.websiteRead.foundPhones[0] || "",

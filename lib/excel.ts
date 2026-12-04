@@ -453,9 +453,6 @@ export function exportBuyersToExcel(
     Sektor: (b.sectors || []).join(", "),
     "Product Tags": (b.product_tags || []).join(", "),
     "Pipeline Status": b.pipeline_status,
-    "AI Screening": b.ai_verdict
-      ? `${b.ai_verdict}${b.ai_confidence ? ` (${b.ai_confidence})` : ""}`
-      : "",
     "Terakhir Di-email": b.last_email_at
       ? new Date(b.last_email_at).toLocaleString("id-ID")
       : "",
@@ -487,7 +484,6 @@ export function exportBuyersToExcel(
     { wch: 28 }, // Sektor
     { wch: 48 }, // Product Tags
     { wch: 22 }, // Pipeline Status
-    { wch: 22 }, // AI Screening
     { wch: 22 }, // Terakhir Di-email
     { wch: 22 }, // PIC
     { wch: 30 }, // Email

@@ -378,10 +378,10 @@ export default function AiScreeningModal({
               id="ai-screening-title"
               className="font-display text-lg font-medium text-white"
             >
-              AI Auto-Screening Buyer (Multi-Provider)
+              Auto-Screening Buyer
             </h2>
             <p className="text-xs text-white/45">
-              Membaca website asli perusahaan → klasifikasi produk otomatis &amp; anti-ngelantur
+              Membaca website asli perusahaan → klasifikasi sektor, produk &amp; ringkasan otomatis
             </p>
           </div>
         </div>
@@ -405,7 +405,7 @@ export default function AiScreeningModal({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="font-mono-label text-white/55 text-[11px]">
-                STATUS PROVIDER AI (AUTO-FALLBACK)
+                STATUS SERVER PENGECEKAN
               </span>
               {runtimeEnv && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/6 text-white/55 border border-white/10">
@@ -540,12 +540,12 @@ export default function AiScreeningModal({
               onChange={(e) => setMaxCount(Number(e.target.value))}
               className="input-lustro w-full text-xs"
             >
-              <option value={10}>10 perusahaan (2 request AI — tes cepat)</option>
-              <option value={25}>25 perusahaan (5 request AI — rekomendasi)</option>
-              <option value={50}>50 perusahaan (10 request AI)</option>
+              <option value={10}>10 perusahaan (2 batch — tes cepat)</option>
+              <option value={25}>25 perusahaan (5 batch — rekomendasi)</option>
+              <option value={50}>50 perusahaan (10 batch)</option>
               <option value={0}>
                 Semua ({selectedPool.length} perusahaan — ~
-                {Math.ceil(selectedPool.length / CHUNK_SIZE)} request AI)
+                {Math.ceil(selectedPool.length / CHUNK_SIZE)} batch)
               </option>
             </select>
           </div>
@@ -553,7 +553,7 @@ export default function AiScreeningModal({
 
         {/* Aturan Keamanan Ringkas */}
         <div className="text-[11px] text-white/45 bg-white/[0.02] border border-white/6 rounded-xl px-3.5 py-2.5 leading-relaxed">
-          <strong className="text-white/70">Pengaman aktif:</strong> Server membaca isi website asli setiap buyer. Jika website gagal dibuka / diblokir Cloudflare, AI <strong>tidak menebak</strong> (0 token terpakai) dan langsung menandai <em>Perlu Cek Manual</em>. Hasil tersimpan ke database per 5 perusahaan sehingga aman dijeda kapan saja.
+          <strong className="text-white/70">Pengaman aktif:</strong> Server membaca isi website asli setiap buyer. Jika website gagal dibuka / diblokir Cloudflare, sistem <strong>tidak menebak</strong> dan langsung menandai <em>Perlu Cek Manual</em>. Hasil tersimpan ke database per 5 perusahaan sehingga aman dijeda kapan saja.
         </div>
 
         {/* Progress Bar */}
@@ -673,7 +673,7 @@ export default function AiScreeningModal({
             : effectiveQueue.length > 0
             ? `Siap memproses ${effectiveQueue.length} perusahaan (~${Math.ceil(
                 effectiveQueue.length / CHUNK_SIZE
-              )} request AI).`
+              )} batch).`
             : "Semua data pada filter ini sudah dicek."}
         </div>
 
@@ -708,7 +708,7 @@ export default function AiScreeningModal({
                   <Play className="w-3.5 h-3.5" />
                 )}
                 <span>
-                  Mulai Analisis AI ({effectiveQueue.length})
+                  Mulai Cek Otomatis ({effectiveQueue.length})
                 </span>
               </button>
             </>

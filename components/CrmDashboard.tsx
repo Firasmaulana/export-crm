@@ -660,7 +660,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
       setBuyers((prev) => prev.map((b) => (b.id === record.id ? record : b)));
       showToast(
-        `AI (${item.provider}): "${buyer.company_name}" → ${item.verdict}${
+        `"${buyer.company_name}" → ${item.verdict}${
           item.product_tags.length > 0
             ? ` (${item.product_tags.slice(0, 2).join(", ")})`
             : ""
@@ -668,7 +668,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
       );
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : "Gagal menjalankan analisis AI."
+        err instanceof Error ? err.message : "Gagal menjalankan pengecekan otomatis."
       );
     } finally {
       setAiCheckingBuyerId(null);
@@ -941,12 +941,12 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
               <button
                 type="button"
                 onClick={() => setIsAiModalOpen(true)}
-                title="Cek kecocokan website buyer secara otomatis menggunakan AI (Gemini / Groq / OpenRouter)"
+                title="Cek kecocokan website & produk buyer secara otomatis"
                 className="py-2 px-3.5 rounded-xl text-xs font-medium transition cursor-pointer flex items-center gap-2 border bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border-indigo-400/35"
               >
                 <Sparkles className="w-3.5 h-3.5 text-indigo-300" />
                 <span>
-                  Analisis AI
+                  Cek Otomatis
                   {uncheckedAiCount > 0 ? ` (${uncheckedAiCount} Belum Dicek)` : ""}
                 </span>
               </button>
@@ -1333,33 +1333,6 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               </span>
                             </div>
                           )}
-
-                          {buyer.ai_verdict && (
-                            <div className="mt-1.5">
-                              <span
-                                title={
-                                  buyer.ai_summary
-                                    ? `${buyer.ai_summary} (${buyer.ai_provider || "AI"})`
-                                    : `Hasil AI: ${buyer.ai_verdict}`
-                                }
-                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded inline-flex items-center gap-1 border ${
-                                  buyer.ai_verdict === "Cocok"
-                                    ? "text-emerald-300 bg-emerald-500/10 border-emerald-400/25"
-                                    : buyer.ai_verdict === "Tidak Cocok"
-                                    ? "text-zinc-300 bg-zinc-500/15 border-zinc-400/25"
-                                    : "text-amber-200 bg-amber-500/10 border-amber-400/25"
-                                }`}
-                              >
-                                <Sparkles className="w-2.5 h-2.5" />
-                                <span>
-                                  AI: {buyer.ai_verdict}
-                                  {buyer.ai_confidence
-                                    ? ` (${buyer.ai_confidence})`
-                                    : ""}
-                                </span>
-                              </span>
-                            </div>
-                          )}
                         </td>
 
                         {/* Contact / PIC */}
@@ -1532,7 +1505,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               type="button"
                               onClick={() => handleSingleAiCheck(buyer)}
                               disabled={aiCheckingBuyerId !== null}
-                              title="Cek website & kecocokan produk dengan AI"
+                              title="Cek website & kecocokan produk otomatis"
                               className="p-1.5 rounded-lg text-indigo-300/70 hover:text-indigo-200 hover:bg-indigo-500/15 transition cursor-pointer disabled:opacity-40"
                             >
                               {aiCheckingBuyerId === buyer.id ? (
