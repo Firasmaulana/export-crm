@@ -9,6 +9,7 @@ import {
 import { readBuyerWebsite } from "@/lib/website-reader";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 interface IncomingBuyerPayload {
@@ -49,6 +50,10 @@ async function verifyAuthorizedMember(
   }
 
   const supabase = createClient(rawUrl, anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
     global: {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -58,7 +63,10 @@ async function verifyAuthorizedMember(
 
   const { data: userData, error: userError } = await supabase.auth.getUser(token);
   if (userError || !userData?.user?.email) {
-    return { ok: false, error: "Sesi login tidak valid atau kedaluwarsa." };
+    return {
+      ok: false,
+      error: `Sesi login tidak valid atau kedaluwarsa (${userError?.message || "unauthenticated"}). Silakan refresh / login ulang.`,
+    };
   }
 
   // Pastikan user adalah anggota tim berstatus approved
@@ -76,7 +84,10 @@ async function verifyAuthorizedMember(
     ) {
       return { ok: true };
     }
-    return { ok: false, error: "Gagal memverifikasi keanggotaan tim." };
+    return {
+      ok: false,
+      error: `Gagal memverifikasi keanggotaan tim (${memberError.message}).`,
+    };
   }
 
   if (!memberRow || memberRow.status !== "approved") {
@@ -93,14 +104,22 @@ async function verifyAuthorizedMember(
 export async function GET(req: NextRequest) {
   const auth = await verifyAuthorizedMember(req);
   if (!auth.ok) {
-    return NextResponse.json({ error: auth.error }, { status: 401 });
+    return NextResponse.json(
+      { error: auth.error },
+      { status: 401, headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
 
   const providers = getConfiguredProviders();
-  return NextResponse.json({
-    configured: providers.some((p) => p.configured),
-    providers,
-  });
+  const runtimeEnv = process.env.VERCEL_ENV || "local";
+  return NextResponse.json(
+    {
+      configured: providers.some((p) => p.configured),
+      providers,
+      runtimeEnv,
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 /**

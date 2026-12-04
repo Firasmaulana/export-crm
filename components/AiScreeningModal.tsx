@@ -54,6 +54,7 @@ export default function AiScreeningModal({
   const [checkingConfig, setCheckingConfig] = useState(false);
   const [providers, setProviders] = useState<ProviderStatusInfo[]>([]);
   const [isConfigured, setIsConfigured] = useState<boolean | null>(null);
+  const [runtimeEnv, setRuntimeEnv] = useState<string>("");
   const [configError, setConfigError] = useState<string | null>(null);
 
   const [scopeMode, setScopeMode] = useState<ScopeMode>("unchecked");
@@ -112,11 +113,18 @@ export default function AiScreeningModal({
     return selectedPool.slice(0, maxCount);
   }, [selectedPool, maxCount]);
 
-  const getAuthHeaders = async (): Promise<Record<string, string>> => {
+  const getAuthHeaders = async (forceRefresh = false): Promise<Record<string, string>> => {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
     if (supabase) {
+      if (forceRefresh) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed?.session?.access_token) {
+          headers.Authorization = `Bearer ${refreshed.session.access_token}`;
+          return headers;
+        }
+      }
       const { data } = await supabase.auth.getSession();
       const token = data?.session?.access_token;
       if (token) {
@@ -130,22 +138,32 @@ export default function AiScreeningModal({
     setCheckingConfig(true);
     setConfigError(null);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/ai-analyze-buyers", {
+      let headers = await getAuthHeaders(false);
+      let res = await fetch("/api/ai-analyze-buyers", {
         method: "GET",
         headers,
+        cache: "no-store",
       });
+      if (res.status === 401 && supabase) {
+        headers = await getAuthHeaders(true);
+        res = await fetch("/api/ai-analyze-buyers", {
+          method: "GET",
+          headers,
+          cache: "no-store",
+        });
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data?.error || "Gagal mengecek status konfigurasi AI.");
       }
       setIsConfigured(Boolean(data.configured));
       setProviders(Array.isArray(data.providers) ? data.providers : []);
+      setRuntimeEnv(typeof data.runtimeEnv === "string" ? data.runtimeEnv : "");
     } catch (err) {
       setConfigError(
         err instanceof Error ? err.message : "Gagal terhubung ke API AI."
       );
-      setIsConfigured(false);
+      setIsConfigured(null);
     } finally {
       setCheckingConfig(false);
     }
@@ -385,9 +403,16 @@ export default function AiScreeningModal({
         {/* Status Provider AI */}
         <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/8 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono-label text-white/55 text-[11px]">
-              STATUS PROVIDER AI (AUTO-FALLBACK)
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono-label text-white/55 text-[11px]">
+                STATUS PROVIDER AI (AUTO-FALLBACK)
+              </span>
+              {runtimeEnv && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/6 text-white/55 border border-white/10">
+                  env: {runtimeEnv}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={loadProviderStatus}
@@ -427,17 +452,29 @@ export default function AiScreeningModal({
           )}
 
           {configError && (
-            <div className="text-xs text-rose-300 mt-1">{configError}</div>
+            <div className="mt-2 p-3 rounded-xl bg-rose-500/12 border border-rose-400/30 text-xs text-rose-200 flex items-start gap-2">
+              <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{configError}</span>
+            </div>
           )}
 
-          {isConfigured === false && !checkingConfig && (
+          {isConfigured === false && !checkingConfig && !configError && (
             <div className="mt-2 p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-100 space-y-1.5">
               <div className="font-semibold text-amber-200 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>API Key AI belum terpasang di .env.local</span>
+                <span>API Key AI belum terbaca oleh server ({runtimeEnv || "unknown"})</span>
               </div>
+              {runtimeEnv === "preview" && (
+                <p className="text-amber-200 font-medium">
+                  Anda sedang membuka deployment <strong>Preview</strong> Vercel!
+                  Pastikan di Vercel Settings → Environment Variables,{" "}
+                  <code>GEMINI_API_KEY</code> &amp; <code>GROQ_API_KEY</code>{" "}
+                  juga dicentang untuk <strong>Preview</strong> (bukan hanya Production),
+                  atau buka domain Production utama Anda.
+                </p>
+              )}
               <p className="text-amber-100/80 leading-relaxed">
-                Tambahkan minimal satu API Key gratis di file{" "}
+                <strong>Di Lokal:</strong> pastikan API Key ada di{" "}
                 <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">
                   .env.local
                 </code>{" "}
@@ -445,7 +482,11 @@ export default function AiScreeningModal({
                 <code className="px-1.5 py-0.5 rounded bg-black/30 font-mono">
                   npm run dev
                 </code>
-                ):
+                ).
+                <br />
+                <strong>Di Vercel:</strong> setelah menambah Environment Variable,
+                wajib klik <strong>Deployments → Redeploy</strong> (matikan
+                &quot;Use existing Build Cache&quot;) agar API Key aktif.
               </p>
               <ul className="list-disc pl-5 text-amber-100/80 space-y-0.5 font-mono text-[11px]">
                 <li>GEMINI_API_KEY=... (aistudio.google.com/apikey)</li>

@@ -260,13 +260,20 @@ async function callGeminiProvider(
     required: ["results"],
   };
 
+  const isVertexExpressKey = apiKey.startsWith("AQ.");
+
   let lastError = "Gemini gagal merespons";
   let hitQuota = false;
 
   for (const model of modelsToTry) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent`;
+    // Mendukung otomatis kunci Google AI Studio (AIza...) maupun Vertex AI Express Mode (AQ....)
+    const endpoint = isVertexExpressKey
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
+          model
+        )}:generateContent`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model
+        )}:generateContent`;
 
     const res = await fetch(endpoint, {
       method: "POST",
