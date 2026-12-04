@@ -837,19 +837,19 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
       {/* Main Content */}
       <main className="flex-1 max-w-[1380px] w-full mx-auto px-5 sm:px-8 py-8 space-y-6">
-        {/* Subtle Toast */}
+        {/* Floating Toast (selalu terlihat walau sedang scroll ke bawah tabel) */}
         {toastMsg && (
           <div
             role="status"
             aria-live="polite"
-            className="glass-card px-4 py-3 border-indigo-400/35 flex items-center justify-between gap-4 text-xs text-white/90"
+            className="fixed top-20 right-5 z-50 max-w-md glass-card px-4 py-3 bg-[#10172b]/95 backdrop-blur-xl border border-indigo-400/40 shadow-2xl flex items-center justify-between gap-4 text-xs text-white/95"
           >
             <span>{toastMsg}</span>
             <button
               type="button"
               onClick={() => setToastMsg(null)}
               aria-label="Tutup notifikasi"
-              className="text-white/50 hover:text-white cursor-pointer"
+              className="text-white/50 hover:text-white cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

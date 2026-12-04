@@ -380,7 +380,23 @@ export async function readBuyerWebsite(
 
   let primary = await fetchHtmlLimited(resolvedUrl, FETCH_TIMEOUT_MS);
 
-  // Fallback ke http jika https gagal koneksi (beberapa situs ekspor lama belum pakai SSL)
+  // Fallback 1: coba pakai subdomain www. jika domain utama gagal diakses
+  if (!primary.ok) {
+    try {
+      const u = new URL(resolvedUrl);
+      if (!u.hostname.startsWith("www.")) {
+        u.hostname = `www.${u.hostname}`;
+        const retryWww = await fetchHtmlLimited(u.toString(), 5_500);
+        if (retryWww.ok) {
+          primary = retryWww;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Fallback 2: coba http jika https gagal koneksi (beberapa situs ekspor lama belum pakai SSL)
   if (!primary.ok && resolvedUrl.startsWith("https://")) {
     const httpUrl = resolvedUrl.replace(/^https:\/\//i, "http://");
     const retryHttp = await fetchHtmlLimited(httpUrl, 5_000);

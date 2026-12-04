@@ -73,13 +73,13 @@ export function getConfiguredProviders(): ProviderStatusInfo[] {
       id: "gemini",
       label: "Google Gemini",
       configured: Boolean((process.env.GEMINI_API_KEY || "").trim()),
-      model: (process.env.GEMINI_MODEL || "gemini-2.5-flash-lite").trim(),
+      model: (process.env.GEMINI_MODEL || "gemini-flash-lite-latest").trim(),
     },
     groq: {
       id: "groq",
       label: "Groq",
       configured: Boolean((process.env.GROQ_API_KEY || "").trim()),
-      model: (process.env.GROQ_MODEL || "llama-3.3-70b-versatile").trim(),
+      model: (process.env.GROQ_MODEL || "openai/gpt-oss-120b").trim(),
     },
     openrouter: {
       id: "openrouter",
@@ -202,10 +202,15 @@ async function callGeminiProvider(
 ): Promise<RawProviderCallResult> {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   const configuredModel = (
-    process.env.GEMINI_MODEL || "gemini-2.5-flash-lite"
+    process.env.GEMINI_MODEL || "gemini-flash-lite-latest"
   ).trim();
   const modelsToTry = Array.from(
-    new Set([configuredModel, "gemini-2.5-flash-lite", "gemini-2.5-flash"])
+    new Set([
+      configuredModel,
+      "gemini-flash-lite-latest",
+      "gemini-3.1-flash-lite",
+      "gemini-flash-latest",
+    ])
   );
 
   const responseSchema = {
@@ -260,20 +265,14 @@ async function callGeminiProvider(
     required: ["results"],
   };
 
-  const isVertexExpressKey = apiKey.startsWith("AQ.");
-
   let lastError = "Gemini gagal merespons";
   let hitQuota = false;
 
   for (const model of modelsToTry) {
-    // Mendukung otomatis kunci Google AI Studio (AIza...) maupun Vertex AI Express Mode (AQ....)
-    const endpoint = isVertexExpressKey
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
-          model
-        )}:generateContent`
-      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          model
-        )}:generateContent`;
+    // Gunakan endpoint resmi Google AI Studio (mendukung kunci AIza... maupun AQ....)
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent`;
 
     const res = await fetch(endpoint, {
       method: "POST",
@@ -314,8 +313,10 @@ async function callGeminiProvider(
     }
 
     const parsed = JSON.parse(text);
-    const content =
-      parsed?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const parts: Array<{ text?: string; thought?: boolean }> =
+      parsed?.candidates?.[0]?.content?.parts || [];
+    const textPart = parts.find((p) => p.text && !p.thought) || parts[0];
+    const content = textPart?.text || "";
     if (!content) {
       throw new Error(`Gemini (${model}) mengembalikan respons kosong.`);
     }
@@ -588,8 +589,9 @@ export async function analyzeBuyersBatchWithFallback(
         const models = Array.from(
           new Set([
             provider.model,
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
           ])
         );
         callRes = await callOpenAiCompatibleProvider({
