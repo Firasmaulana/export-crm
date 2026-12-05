@@ -280,14 +280,18 @@ export default function BuyerDetailDrawer({
           {/* Primary Action Buttons */}
           <div className="flex flex-wrap gap-2">
             {buyer.email && (
-              <button
-                type="button"
+              <a
+                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                  buyer.email.trim()
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 onClick={() => onOpenOutreachEmail(buyer)}
                 className="py-2 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-semibold text-xs transition cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
               >
                 <Mail className="w-3.5 h-3.5" />
                 <span>Kirim Email (Gmail)</span>
-              </button>
+              </a>
             )}
 
             {waHref && (

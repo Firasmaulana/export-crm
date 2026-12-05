@@ -703,12 +703,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
   const handleOpenOutreachEmail = (buyer: BuyerRecord) => {
     if (!buyer.email) return;
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-      buyer.email
-    )}`;
-    window.open(gmailUrl, "_blank", "noopener,noreferrer");
-
-    // Jika buyer masih berstatus "New Lead", tawarkan prompt cepat untuk auto-update ke "Cold Outreach Sent"
+    // Tab Gmail dibuka langsung secara native oleh <a href="..." target="_blank"> agar tidak diblokir popup blocker browser.
+    // Jika buyer masih berstatus "New Lead", tampilkan prompt cepat untuk auto-update ke "Cold Outreach Sent".
     if (buyer.pipeline_status === "New Lead") {
       setOutreachConfirmBuyer(buyer);
     }
@@ -1829,8 +1825,12 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             )}
 
                             {buyer.email && (
-                              <button
-                                type="button"
+                              <a
+                                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                                  buyer.email.trim()
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 onClick={() => handleOpenOutreachEmail(buyer)}
                                 title={`Kirim email ke ${buyer.email} (Gmail)`}
                                 className={`inline-flex items-center gap-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
@@ -1841,7 +1841,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               >
                                 <Mail className="w-4 h-4" />
                                 {isTarget && <span>Kirim Email</span>}
-                              </button>
+                              </a>
                             )}
 
                             {buyer.whatsapp && (() => {
