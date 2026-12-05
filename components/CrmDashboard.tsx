@@ -12,6 +12,7 @@ import {
   PipelineStatus,
   SECTORS,
 } from "@/lib/constants";
+import { inferSectorsFromProductTags } from "@/lib/deduplication";
 import {
   applyAiBuyerAnalysis,
   deleteAllBuyers,
@@ -30,6 +31,7 @@ import {
 import { AuthenticatedUser } from "./AuthGate";
 import AiScreeningModal from "./AiScreeningModal";
 import AnalyticsCards from "./AnalyticsCards";
+import BuyerDetailDrawer from "./BuyerDetailDrawer";
 import BuyerFormModal from "./BuyerFormModal";
 import ExcelImportModal from "./ExcelImportModal";
 import SetupGuideModal from "./SetupGuideModal";
@@ -37,10 +39,13 @@ import TeamApprovalModal from "./TeamApprovalModal";
 import {
   Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
   Edit3,
   ExternalLink,
+  FileText,
   Linkedin,
   Loader2,
   LogOut,
@@ -116,6 +121,44 @@ export function formatLastEmailTime(
   });
 }
 
+type WorkflowTab = "ALL" | "READY" | "UNCHECKED" | "FOLLOWUP" | "DEAL" | "ARCHIVE";
+type SortOption = "TARGET" | "NEWEST" | "NAME_ASC" | "COUNTRY_ASC" | "LAST_EMAIL";
+
+const FOLLOWUP_STATUSES = new Set<PipelineStatus>([
+  "Cold Outreach Sent",
+  "Email 2",
+  "Email 3",
+  "Email 4",
+  "Sample Requested",
+  "Negotiation",
+  "Visited Booth / Warm",
+]);
+
+const ARCHIVE_STATUSES = new Set<PipelineStatus>([
+  "Tidak Cocok",
+  "Not Interested",
+  "Email Diblokir / Ditolak",
+]);
+
+function getPaginationNumbers(
+  current: number,
+  total: number
+): (number | "...")[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages: (number | "...")[] = [1];
+  if (current > 3) pages.push("...");
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  for (let p = start; p <= end; p++) {
+    pages.push(p);
+  }
+  if (current < total - 2) pages.push("...");
+  pages.push(total);
+  return pages;
+}
+
 interface CrmDashboardProps {
   user: AuthenticatedUser;
   onSignOut: () => void;
@@ -125,16 +168,22 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   const [buyers, setBuyers] = useState<BuyerRecord[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Filter & Search States
+  // Filter, Workflow Tab, Sort & Pagination States
+  const [activeTab, setActiveTab] = useState<WorkflowTab>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSector, setSelectedSector] = useState<string>("ALL");
   const [selectedProductTag, setSelectedProductTag] = useState<string>("ALL");
   const [selectedCountry, setSelectedCountry] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
+  const [selectedFitLevel, setSelectedFitLevel] = useState<string>("ALL");
+  const [sortBy, setSortBy] = useState<SortOption>("TARGET");
   const [selectedTimeRange, setSelectedTimeRange] = useState<
     "ALL" | "CURRENT_MONDAY" | "PREVIOUS_MONDAY"
   >("ALL");
   const [showTargetQueueOnly, setShowTargetQueueOnly] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<25 | 50 | 100>(25);
+  const [detailBuyerId, setDetailBuyerId] = useState<string | null>(null);
   const [outreachConfirmBuyer, setOutreachConfirmBuyer] =
     useState<BuyerRecord | null>(null);
 
@@ -379,6 +428,31 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     return map;
   }, [targetQueue]);
 
+  // Hitung jumlah tiap Tab Alur Kerja secara cepat (O(N))
+  const tabCounts = useMemo(() => {
+    const counts: Record<WorkflowTab, number> = {
+      ALL: buyers.length,
+      READY: 0,
+      UNCHECKED: 0,
+      FOLLOWUP: 0,
+      DEAL: 0,
+      ARCHIVE: 0,
+    };
+    for (const b of buyers) {
+      if (b.pipeline_status === "New Lead") {
+        if (isBuyerSectorsAndProductsVerified(b)) counts.READY++;
+        else counts.UNCHECKED++;
+      } else if (b.pipeline_status === "Deal / Active Buyer") {
+        counts.DEAL++;
+      } else if (ARCHIVE_STATUSES.has(b.pipeline_status)) {
+        counts.ARCHIVE++;
+      } else if (FOLLOWUP_STATUSES.has(b.pipeline_status)) {
+        counts.FOLLOWUP++;
+      }
+    }
+    return counts;
+  }, [buyers]);
+
   const filteredBuyers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -409,6 +483,29 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     }
 
     const results = basePool.filter((b) => {
+      // Filter berdasarkan Tab Alur Kerja
+      if (activeTab === "READY") {
+        if (
+          b.pipeline_status !== "New Lead" ||
+          !isBuyerSectorsAndProductsVerified(b)
+        ) {
+          return false;
+        }
+      } else if (activeTab === "UNCHECKED") {
+        if (
+          b.pipeline_status !== "New Lead" ||
+          isBuyerSectorsAndProductsVerified(b)
+        ) {
+          return false;
+        }
+      } else if (activeTab === "FOLLOWUP") {
+        if (!FOLLOWUP_STATUSES.has(b.pipeline_status)) return false;
+      } else if (activeTab === "DEAL") {
+        if (b.pipeline_status !== "Deal / Active Buyer") return false;
+      } else if (activeTab === "ARCHIVE") {
+        if (!ARCHIVE_STATUSES.has(b.pipeline_status)) return false;
+      }
+
       if (selectedSector === "Bumi Sari Lokal") {
         if (!b.sectors?.includes("Bumi Sari Lokal")) return false;
       } else if (selectedSector === "Karaya Living") {
@@ -441,6 +538,15 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
         if (b.pipeline_status !== selectedStatus) return false;
       }
 
+      if (selectedFitLevel !== "ALL") {
+        const fit = getBuyerFitLevel(b);
+        if (selectedFitLevel === "UNRATED") {
+          if (fit !== null) return false;
+        } else if (fit !== selectedFitLevel) {
+          return false;
+        }
+      }
+
       if (q) {
         const haystack = [
           b.company_name,
@@ -465,11 +571,33 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
       return true;
     });
 
-    // Prioritaskan seluruh data Target Mingguan (#1 s/d #25) di paling atas tabel
+    // Urutkan hasil sesuai pilihan pengguna
     return [...results].sort((a, b) => {
+      if (sortBy === "NAME_ASC") {
+        return (a.company_name || "").localeCompare(b.company_name || "");
+      }
+      if (sortBy === "COUNTRY_ASC") {
+        const ca = (a.country || "zzz").trim();
+        const cb = (b.country || "zzz").trim();
+        const cmp = ca.localeCompare(cb);
+        return cmp !== 0
+          ? cmp
+          : (a.company_name || "").localeCompare(b.company_name || "");
+      }
+      if (sortBy === "NEWEST") {
+        const ta = new Date(a.created_at || 0).getTime();
+        const tb = new Date(b.created_at || 0).getTime();
+        return tb - ta;
+      }
+      if (sortBy === "LAST_EMAIL") {
+        const ta = a.last_email_at ? new Date(a.last_email_at).getTime() : 0;
+        const tb = b.last_email_at ? new Date(b.last_email_at).getTime() : 0;
+        return tb - ta;
+      }
+
+      // Default ("TARGET"): Prioritaskan seluruh data Target Mingguan (#1 s/d #25) di paling atas
       const rankA = targetQueueMap.get(a.id);
       const rankB = targetQueueMap.get(b.id);
-
       if (rankA && rankB) return rankA - rankB;
       if (rankA && !rankB) return -1;
       if (!rankA && rankB) return 1;
@@ -479,34 +607,98 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     buyers,
     currentWeekBuyers,
     previousWeekBuyers,
+    activeTab,
     selectedTimeRange,
     searchQuery,
     selectedSector,
     selectedProductTag,
     selectedCountry,
     selectedStatus,
+    selectedFitLevel,
+    sortBy,
     showTargetQueueOnly,
     targetQueue,
     targetQueueMap,
   ]);
 
+  // Reset ke halaman 1 setiap kali filter/tab/pencarian/sort berubah
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    activeTab,
+    searchQuery,
+    selectedSector,
+    selectedProductTag,
+    selectedCountry,
+    selectedStatus,
+    selectedFitLevel,
+    selectedTimeRange,
+    sortBy,
+    showTargetQueueOnly,
+    pageSize,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBuyers.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedBuyers = useMemo(() => {
+    const startIdx = (safeCurrentPage - 1) * pageSize;
+    return filteredBuyers.slice(startIdx, startIdx + pageSize);
+  }, [filteredBuyers, safeCurrentPage, pageSize]);
+
+  const pageNumbers = useMemo(
+    () => getPaginationNumbers(safeCurrentPage, totalPages),
+    [safeCurrentPage, totalPages]
+  );
+
+  const detailBuyerIndex = useMemo(() => {
+    if (!detailBuyerId) return -1;
+    return filteredBuyers.findIndex((b) => b.id === detailBuyerId);
+  }, [filteredBuyers, detailBuyerId]);
+
+  const detailBuyer = useMemo(() => {
+    if (!detailBuyerId) return null;
+    if (detailBuyerIndex >= 0) return filteredBuyers[detailBuyerIndex];
+    return buyers.find((b) => b.id === detailBuyerId) || null;
+  }, [detailBuyerId, detailBuyerIndex, filteredBuyers, buyers]);
+
+  const handleNavigateDrawer = (direction: "prev" | "next") => {
+    if (detailBuyerIndex < 0) return;
+    const nextIdx =
+      direction === "prev" ? detailBuyerIndex - 1 : detailBuyerIndex + 1;
+    if (nextIdx < 0 || nextIdx >= filteredBuyers.length) return;
+    const nextBuyer = filteredBuyers[nextIdx];
+    setDetailBuyerId(nextBuyer.id);
+    // Sinkronkan halaman tabel bila navigasi melewati batas halaman
+    const targetPage = Math.floor(nextIdx / pageSize) + 1;
+    if (targetPage !== safeCurrentPage) {
+      setCurrentPage(targetPage);
+    }
+  };
+
   const hasActiveFilters =
+    activeTab !== "ALL" ||
     Boolean(searchQuery.trim()) ||
     selectedSector !== "ALL" ||
     selectedProductTag !== "ALL" ||
     selectedCountry !== "ALL" ||
     selectedStatus !== "ALL" ||
+    selectedFitLevel !== "ALL" ||
     selectedTimeRange !== "ALL" ||
     showTargetQueueOnly;
 
   const resetAllFilters = () => {
+    setActiveTab("ALL");
     setSearchQuery("");
     setSelectedSector("ALL");
     setSelectedProductTag("ALL");
     setSelectedCountry("ALL");
     setSelectedStatus("ALL");
+    setSelectedFitLevel("ALL");
     setSelectedTimeRange("ALL");
+    setSortBy("TARGET");
     setShowTargetQueueOnly(false);
+    setCurrentPage(1);
   };
 
   const handleOpenOutreachEmail = (buyer: BuyerRecord) => {
@@ -985,12 +1177,87 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           </div>
         </section>
 
-        {/* Sleek Single-Row Filter Bar */}
+        {/* Workflow Tabs (Pemisahan Alur Kerja untuk Ribuan Data) */}
+        <section
+          aria-label="Tab Alur Kerja Buyer"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {(
+            [
+              { id: "ALL", label: "Semua", count: tabCounts.ALL },
+              {
+                id: "READY",
+                label: "Siap Di-email",
+                count: tabCounts.READY,
+                accent: "text-emerald-300",
+              },
+              {
+                id: "UNCHECKED",
+                label: "Belum Dicek",
+                count: tabCounts.UNCHECKED,
+                accent: "text-amber-300",
+              },
+              {
+                id: "FOLLOWUP",
+                label: "Follow-up",
+                count: tabCounts.FOLLOWUP,
+                accent: "text-cyan-300",
+              },
+              {
+                id: "DEAL",
+                label: "Deal / Aktif",
+                count: tabCounts.DEAL,
+                accent: "text-indigo-300",
+              },
+              {
+                id: "ARCHIVE",
+                label: "Arsip / Tidak Cocok",
+                count: tabCounts.ARCHIVE,
+                accent: "text-white/50",
+              },
+            ] as {
+              id: WorkflowTab;
+              label: string;
+              count: number;
+              accent?: string;
+            }[]
+          ).map((tab) => {
+            const isActive = !showTargetQueueOnly && activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setShowTargetQueueOnly(false);
+                  setActiveTab(tab.id);
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer inline-flex items-center gap-2 border ${
+                  isActive
+                    ? "bg-white text-[#0a0e1a] border-white font-semibold shadow-sm"
+                    : "bg-white/[0.03] hover:bg-white/[0.08] text-white/75 border-white/10"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                    isActive
+                      ? "bg-[#0a0e1a]/12 text-[#0a0e1a]"
+                      : `bg-white/6 ${tab.accent || "text-white/55"}`
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Sleek Filter & Sort Bar */}
         <section
           aria-label="Pencarian dan Filter Buyer"
           className="glass-card p-3.5"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
             <div className="relative">
               <Search className="w-4 h-4 text-white/35 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1002,7 +1269,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 enterKeyHint="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search company, domain..."
+                placeholder="Search company, domain, notes..."
                 className="input-lustro w-full pl-10 pr-8"
               />
               {searchQuery && (
@@ -1115,17 +1382,55 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 ))}
               </select>
             </div>
+
+            {/* Filter Tingkat Kecocokan */}
+            <div>
+              <select
+                aria-label="Filter berdasarkan Tingkat Kecocokan"
+                value={selectedFitLevel}
+                onChange={(e) => setSelectedFitLevel(e.target.value)}
+                className="input-lustro w-full"
+              >
+                <option value="ALL">Semua Kecocokan</option>
+                <option value="Sangat Cocok">Sangat Cocok</option>
+                <option value="Cocok">Cocok</option>
+                <option value="Tidak Cocok">Tidak Cocok</option>
+                <option value="UNRATED">Belum Dinilai</option>
+              </select>
+            </div>
+
+            {/* Urutkan (Sort) */}
+            <div>
+              <select
+                aria-label="Urutkan daftar perusahaan"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="input-lustro w-full"
+              >
+                <option value="TARGET">Urutkan: Prioritas Target</option>
+                <option value="NEWEST">Urutkan: Terbaru Diinput</option>
+                <option value="NAME_ASC">Urutkan: Nama (A–Z)</option>
+                <option value="COUNTRY_ASC">Urutkan: Negara (A–Z)</option>
+                <option value="LAST_EMAIL">Urutkan: Terakhir Di-email</option>
+              </select>
+            </div>
           </div>
 
           {hasActiveFilters && (
-            <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/6 px-1 text-xs text-white/50">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-white/6 px-1 text-xs text-white/50">
               <span>
-                Showing{" "}
+                Menampilkan{" "}
                 <strong className="text-white">{filteredBuyers.length}</strong>{" "}
-                of {buyers.length} buyers
-                {showTargetQueueOnly && ` • 🎯 Mode: 25 Antrean Target`}
+                dari {buyers.length} perusahaan
+                {showTargetQueueOnly && ` • Mode: 25 Antrean Target`}
                 {selectedCountry !== "ALL" && ` • Negara: ${selectedCountry}`}
                 {selectedStatus !== "ALL" && ` • Status: ${selectedStatus}`}
+                {selectedFitLevel !== "ALL" &&
+                  ` • Kecocokan: ${
+                    selectedFitLevel === "UNRATED"
+                      ? "Belum Dinilai"
+                      : selectedFitLevel
+                  }`}
                 {selectedTimeRange === "CURRENT_MONDAY" &&
                   ` • Periode: ${currentMondayInfo.label}`}
                 {selectedTimeRange === "PREVIOUS_MONDAY" &&
@@ -1136,19 +1441,19 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 onClick={resetAllFilters}
                 className="text-indigo-300 hover:text-white transition cursor-pointer"
               >
-                Clear filters
+                Reset semua filter
               </button>
             </div>
           )}
         </section>
 
-        {/* Lustro Comparison-Style Data Table */}
+        {/* Lustro Comparison-Style Data Table (Paginated for 1000+ rows) */}
         <section className="glass-card overflow-hidden">
           <div
             tabIndex={0}
             role="region"
             aria-labelledby="buyers-table-caption"
-            className="table-wrapper overflow-auto max-w-full max-h-[70vh]"
+            className="table-wrapper overflow-x-auto max-w-full"
           >
             <table className="w-full text-left border-separate border-spacing-0 text-sm">
               <caption id="buyers-table-caption" className="sr-only">
@@ -1182,9 +1487,9 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                   </th>
                   <th
                     scope="col"
-                    className="py-4 px-4 font-display font-medium text-white/70 border-b border-white/10 min-w-[180px]"
+                    className="py-4 px-4 font-display font-medium text-white/70 border-b border-white/10 min-w-[240px]"
                   >
-                    Status
+                    Status &amp; Notes
                   </th>
                   <th
                     scope="col"
@@ -1211,7 +1516,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                     </td>
                   </tr>
                 ) : (
-                  filteredBuyers.map((buyer) => {
+                  paginatedBuyers.map((buyer) => {
                     const statusMeta =
                       PIPELINE_STATUSES.find(
                         (s) => s.value === buyer.pipeline_status
@@ -1247,9 +1552,14 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                           }`}
                         >
                           <div className="flex items-center gap-2">
-                            <div className="font-display font-medium text-white text-[15px] leading-snug">
+                            <button
+                              type="button"
+                              onClick={() => setDetailBuyerId(buyer.id)}
+                              title="Klik untuk membuka detail & catatan lengkap"
+                              className="font-display font-medium text-white hover:text-indigo-300 text-[15px] leading-snug text-left transition cursor-pointer"
+                            >
                               {buyer.company_name}
-                            </div>
+                            </button>
                             {queueRank && (
                               <span
                                 title={`Target Outreach #${queueRank} Minggu Ini`}
@@ -1299,42 +1609,59 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
 
                         {/* Sectors & Products */}
                         <td className="py-4 px-4">
-                          <div className="flex flex-wrap gap-1.5 mb-2">
-                            {(buyer.sectors || []).map((sec) => {
-                              const isBumi = sec === "Bumi Sari Lokal";
-                              return (
-                                <span
-                                  key={sec}
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                                    isBumi
-                                      ? SECTORS[0].badgeClass
-                                      : SECTORS[1].badgeClass
-                                  }`}
-                                >
-                                  {sec}
-                                </span>
-                              );
-                            })}
-                          </div>
+                          {(() => {
+                            const officialTags = (buyer.product_tags || []).filter(
+                              (tag) => ALL_PRODUCTS.includes(tag)
+                            );
+                            const activeSectors = inferSectorsFromProductTags(
+                              officialTags,
+                              []
+                            );
+                            return (
+                              <>
+                                {activeSectors.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 mb-2">
+                                    {activeSectors.map((sec) => {
+                                      const isBumi = sec === "Bumi Sari Lokal";
+                                      return (
+                                        <span
+                                          key={sec}
+                                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                                            isBumi
+                                              ? SECTORS[0].badgeClass
+                                              : SECTORS[1].badgeClass
+                                          }`}
+                                        >
+                                          {sec}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
 
-                          <div className="flex flex-wrap gap-1">
-                            {(buyer.product_tags || [])
-                              .filter((tag) => ALL_PRODUCTS.includes(tag))
-                              .map((tag) => (
-                                <button
-                                  key={tag}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedProductTag(
-                                      selectedProductTag === tag ? "ALL" : tag
-                                    )
-                                  }
-                                  className="px-2 py-0.5 rounded-md text-[11px] bg-white/5 hover:bg-white/12 text-white/70 border border-white/8 transition cursor-pointer"
-                                >
-                                  {tag}
-                                </button>
-                              ))}
-                          </div>
+                                {officialTags.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {officialTags.map((tag) => (
+                                      <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedProductTag(
+                                            selectedProductTag === tag
+                                              ? "ALL"
+                                              : tag
+                                          )
+                                        }
+                                        className="px-2 py-0.5 rounded-md text-[11px] bg-white/5 hover:bg-white/12 text-white/70 border border-white/8 transition cursor-pointer"
+                                      >
+                                        {tag}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
 
                           {(() => {
                             const fitLevel = getBuyerFitLevel(buyer);
@@ -1420,13 +1747,30 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                             ))}
                           </select>
 
-                          {buyer.notes && (
-                            <p
-                              title={buyer.notes}
-                              className="text-[11px] text-white/40 line-clamp-1 mt-1.5"
+                          {buyer.notes ? (
+                            <button
+                              type="button"
+                              onClick={() => setDetailBuyerId(buyer.id)}
+                              title="Klik untuk membaca atau mengedit catatan lengkap"
+                              className="mt-2 block text-left w-full max-w-[260px] group/note cursor-pointer rounded-lg p-1.5 -ml-1.5 hover:bg-white/[0.05] transition"
                             >
-                              {buyer.notes}
-                            </p>
+                              <p className="text-xs text-white/65 group-hover/note:text-white/90 line-clamp-2 leading-relaxed">
+                                {buyer.notes}
+                              </p>
+                              <span className="inline-flex items-center gap-1 text-[10px] text-indigo-300/80 group-hover/note:text-indigo-200 mt-0.5">
+                                <FileText className="w-2.5 h-2.5" />
+                                <span>Baca selengkapnya</span>
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setDetailBuyerId(buyer.id)}
+                              className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-white/30 hover:text-indigo-300 transition cursor-pointer"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Tambah catatan</span>
+                            </button>
                           )}
 
                           {/* Waktu Terakhir Di-email */}
@@ -1444,6 +1788,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               </span>
                             </div>
                           ) : buyer.pipeline_status !== "New Lead" &&
+                            buyer.pipeline_status !== "Tidak Cocok" &&
                             buyer.updated_at ? (
                             <div
                               title={`Waktu pembaruan: ${new Date(
@@ -1575,6 +1920,98 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Footer (Efektif untuk ribuan data) */}
+          {filteredBuyers.length > 0 && (
+            <div className="px-5 py-3.5 border-t border-white/8 bg-[#0d1220]/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/55">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Menampilkan{" "}
+                  <strong className="text-white">
+                    {(safeCurrentPage - 1) * pageSize + 1}–
+                    {Math.min(safeCurrentPage * pageSize, filteredBuyers.length)}
+                  </strong>{" "}
+                  dari{" "}
+                  <strong className="text-white">{filteredBuyers.length}</strong>{" "}
+                  perusahaan
+                </span>
+
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-white/40">Per halaman:</span>
+                  <select
+                    aria-label="Jumlah baris per halaman"
+                    value={pageSize}
+                    onChange={(e) =>
+                      setPageSize(Number(e.target.value) as 25 | 50 | 100)
+                    }
+                    className="bg-white/6 border border-white/12 rounded-lg px-2 py-1 text-xs text-white focus:outline-none cursor-pointer"
+                  >
+                    <option value={25} className="bg-[#0d1220]">
+                      25
+                    </option>
+                    <option value={50} className="bg-[#0d1220]">
+                      50
+                    </option>
+                    <option value={100} className="bg-[#0d1220]">
+                      100
+                    </option>
+                  </select>
+                </label>
+              </div>
+
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage <= 1}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.max(1, p - 1))
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/12 text-white/80 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Prev</span>
+                  </button>
+
+                  {pageNumbers.map((item, idx) =>
+                    item === "..." ? (
+                      <span
+                        key={`ellipsis-${idx}`}
+                        className="px-2 py-1 text-white/35 select-none"
+                      >
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setCurrentPage(item)}
+                        className={`min-w-[30px] px-2 py-1.5 rounded-lg text-xs font-mono transition cursor-pointer ${
+                          item === safeCurrentPage
+                            ? "bg-indigo-500 text-white font-semibold"
+                            : "bg-white/4 hover:bg-white/10 text-white/70"
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage >= totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(totalPages, p + 1))
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/12 text-white/80 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <span className="hidden sm:inline">Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       </main>
 
@@ -1622,6 +2059,30 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           </div>
         </div>
       )}
+
+      {/* Slide-Over Detail Drawer (Notes Penuh + Navigasi Cepat) */}
+      <BuyerDetailDrawer
+        buyer={detailBuyer}
+        currentIndex={detailBuyerIndex >= 0 ? detailBuyerIndex : 0}
+        totalCount={filteredBuyers.length}
+        isAiChecking={Boolean(
+          detailBuyer && aiCheckingBuyerId === detailBuyer.id
+        )}
+        onClose={() => setDetailBuyerId(null)}
+        onNavigate={handleNavigateDrawer}
+        onQuickStatusChange={handleQuickStatusChange}
+        onOpenOutreachEmail={handleOpenOutreachEmail}
+        onSingleAiCheck={handleSingleAiCheck}
+        onEditFull={(b) => {
+          setDetailBuyerId(null);
+          handleOpenEditBuyer(b);
+        }}
+        onBuyerUpdated={(updated) => {
+          setBuyers((prev) =>
+            prev.map((b) => (b.id === updated.id ? updated : b))
+          );
+        }}
+      />
 
       {/* Modals */}
       <BuyerFormModal

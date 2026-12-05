@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ALL_PRODUCTS,
   BUMI_SARI_PRODUCTS,
   BuyerRecord,
   FitLevel,
@@ -55,7 +56,7 @@ export default function BuyerFormModal({
   const [picName, setPicName] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [socialMedia, setSocialMedia] = useState("");
-  const [sectors, setSectors] = useState<SectorName[]>(["Bumi Sari Lokal"]);
+  const [sectors, setSectors] = useState<SectorName[]>([]);
   const [productTags, setProductTags] = useState<string[]>([]);
   const [pipelineStatus, setPipelineStatus] =
     useState<PipelineStatus>("New Lead");
@@ -84,12 +85,11 @@ export default function BuyerFormModal({
       setPicName(initialBuyer.pic_name || "");
       setLinkedinUrl(initialBuyer.linkedin_url || "");
       setSocialMedia(initialBuyer.social_media || "");
-      setSectors(
-        initialBuyer.sectors?.length
-          ? initialBuyer.sectors
-          : ["Bumi Sari Lokal"]
+      const officialTags = (initialBuyer.product_tags || []).filter((t) =>
+        ALL_PRODUCTS.includes(t)
       );
-      setProductTags(initialBuyer.product_tags || []);
+      setProductTags(officialTags);
+      setSectors(inferSectorsFromProductTags(officialTags, []));
       setPipelineStatus(initialBuyer.pipeline_status || "New Lead");
       setFitLevel(getBuyerFitLevel(initialBuyer) || "");
       setLastEmailAt(initialBuyer.last_email_at || null);
@@ -105,7 +105,7 @@ export default function BuyerFormModal({
       setPicName("");
       setLinkedinUrl("");
       setSocialMedia("");
-      setSectors(["Bumi Sari Lokal"]);
+      setSectors([]);
       setProductTags([]);
       setPipelineStatus("New Lead");
       setFitLevel("");
@@ -212,27 +212,27 @@ export default function BuyerFormModal({
     setSocialMedia((prev) => existing.social_media || prev);
 
     const mergedTags = Array.from(
-      new Set([...(existing.product_tags || []), ...productTags])
+      new Set(
+        [...(existing.product_tags || []), ...productTags].filter((t) =>
+          ALL_PRODUCTS.includes(t)
+        )
+      )
     );
-    const mergedSectors = inferSectorsFromProductTags(mergedTags, [
-      ...(existing.sectors || []),
-      ...sectors,
-    ]);
+    const mergedSectors = inferSectorsFromProductTags(mergedTags, []);
     setProductTags(mergedTags);
-    setSectors(mergedSectors.length ? mergedSectors : ["Bumi Sari Lokal"]);
+    setSectors(mergedSectors);
     setPipelineStatus(existing.pipeline_status || "New Lead");
     setNotes(existing.notes || "");
     setDuplicateMatches([]);
     setErrorMsg(null);
   };
 
-  const toggleProductTag = (tag: string, sectorOfTag: SectorName) => {
+  const toggleProductTag = (tag: string, _sectorOfTag: SectorName) => {
     setProductTags((prev) => {
       const exists = prev.includes(tag);
       const nextTags = exists ? prev.filter((t) => t !== tag) : [...prev, tag];
-      if (!exists && !sectors.includes(sectorOfTag)) {
-        setSectors((sPrev) => [...sPrev, sectorOfTag]);
-      }
+      // Sinkronkan sektor otomatis berdasarkan produk yang dipilih saja
+      setSectors(inferSectorsFromProductTags(nextTags, []));
       return nextTags;
     });
   };
@@ -246,15 +246,10 @@ export default function BuyerFormModal({
       return;
     }
 
-    if (
-      fitLevel !== "Tidak Cocok" &&
-      pipelineStatus !== "Tidak Cocok" &&
-      sectors.length === 0 &&
-      productTags.length === 0
-    ) {
-      setErrorMsg("Pilih minimal 1 produk yang relevan.");
-      return;
-    }
+    const officialProductTags = productTags.filter((t) =>
+      ALL_PRODUCTS.includes(t)
+    );
+    const derivedSectors = inferSectorsFromProductTags(officialProductTags, []);
 
     setSubmitting(true);
     try {
@@ -269,8 +264,8 @@ export default function BuyerFormModal({
         pic_name: picName,
         linkedin_url: linkedinUrl,
         social_media: socialMedia,
-        sectors: inferSectorsFromProductTags(productTags, sectors),
-        product_tags: productTags,
+        sectors: derivedSectors,
+        product_tags: officialProductTags,
         pipeline_status: pipelineStatus,
         ai_verdict: fitLevel || null,
         ai_confidence:
