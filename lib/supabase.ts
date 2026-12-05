@@ -621,14 +621,21 @@ export async function mergeImportedBuyersToDb(
     }
 
     if (match) {
-      // Merge product_tags, sectors, dan lengkapi kolom kosong
+      // Merge product_tags (hanya pertahankan produk resmi katalog), sectors, dan lengkapi kolom kosong
       const mergedTags = Array.from(
-        new Set([...(match.product_tags || []), ...item.product_tags])
+        new Set(
+          [...(match.product_tags || []), ...item.product_tags].filter((t) =>
+            ALL_PRODUCTS.includes(t)
+          )
+        )
       );
-      const mergedSectors = inferSectorsFromProductTags(mergedTags, [
-        ...(match.sectors || []),
-        ...item.sectors,
-      ]);
+      const mergedSectors =
+        mergedTags.length > 0
+          ? inferSectorsFromProductTags(mergedTags, [
+              ...(match.sectors || []),
+              ...item.sectors,
+            ])
+          : [];
 
       const updatedPayload: UpsertBuyerInput = {
         id: match.id,

@@ -1318,20 +1318,22 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                           </div>
 
                           <div className="flex flex-wrap gap-1">
-                            {(buyer.product_tags || []).map((tag) => (
-                              <button
-                                key={tag}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedProductTag(
-                                    selectedProductTag === tag ? "ALL" : tag
-                                  )
-                                }
-                                className="px-2 py-0.5 rounded-md text-[11px] bg-white/5 hover:bg-white/12 text-white/70 border border-white/8 transition cursor-pointer"
-                              >
-                                {tag}
-                              </button>
-                            ))}
+                            {(buyer.product_tags || [])
+                              .filter((tag) => ALL_PRODUCTS.includes(tag))
+                              .map((tag) => (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedProductTag(
+                                      selectedProductTag === tag ? "ALL" : tag
+                                    )
+                                  }
+                                  className="px-2 py-0.5 rounded-md text-[11px] bg-white/5 hover:bg-white/12 text-white/70 border border-white/8 transition cursor-pointer"
+                                >
+                                  {tag}
+                                </button>
+                              ))}
                           </div>
 
                           {(() => {
