@@ -34,9 +34,11 @@ import AnalyticsCards from "./AnalyticsCards";
 import BuyerDetailDrawer from "./BuyerDetailDrawer";
 import BuyerFormModal from "./BuyerFormModal";
 import ExcelImportModal from "./ExcelImportModal";
+import LustroSelect, { LustroSelectOption } from "./LustroSelect";
 import SetupGuideModal from "./SetupGuideModal";
 import TeamApprovalModal from "./TeamApprovalModal";
 import {
+  ArrowUpDown,
   Calendar,
   Check,
   ChevronLeft,
@@ -46,15 +48,20 @@ import {
   Edit3,
   ExternalLink,
   FileText,
+  Globe,
+  Layers,
   Linkedin,
   Loader2,
   LogOut,
   Mail,
   MessageCircle,
+  Package,
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   Sparkles,
+  Tag,
   Target,
   Trash2,
   Upload,
@@ -286,14 +293,34 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     };
   }, []);
 
+  // Deduplikasi negara case-insensitive ("egypt" & "Egypt" -> "Egypt") + jumlah perusahaan per negara
   const uniqueCountries = useMemo(() => {
-    const set = new Set<string>();
+    const map = new Map<string, { label: string; count: number }>();
     for (const b of buyers) {
-      if (b.country && b.country.trim()) {
-        set.add(b.country.trim());
+      const raw = (b.country || "").trim();
+      if (!raw) continue;
+      const key = raw.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+        // Utamakan penulisan berhuruf kapital di awal (misal "Egypt" daripada "egypt")
+        if (
+          existing.label[0] === existing.label[0].toLowerCase() &&
+          raw[0] === raw[0].toUpperCase()
+        ) {
+          existing.label = raw;
+        }
+      } else {
+        const pretty =
+          raw === raw.toLowerCase()
+            ? raw.replace(/\b\w/g, (ch) => ch.toUpperCase())
+            : raw;
+        map.set(key, { label: pretty, count: 1 });
       }
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(map.values()).sort((a, b) =>
+      a.label.localeCompare(b.label)
+    );
   }, [buyers]);
 
   // Hitung data mingguan (per hari Senin)
@@ -1248,14 +1275,14 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           })}
         </section>
 
-        {/* Sleek Filter & Sort Bar */}
+        {/* Sleek Filter & Sort Bar (Glassmorphic Custom Select + Searchable Countries/Products) */}
         <section
           aria-label="Pencarian dan Filter Buyer"
-          className="glass-card p-3.5"
+          className="glass-card p-3.5 relative z-20"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
             <div className="relative">
-              <Search className="w-4 h-4 text-white/35 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 aria-label="Cari perusahaan, domain, PIC, negara, atau produk"
@@ -1265,15 +1292,15 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                 enterKeyHint="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search company, domain, notes..."
-                className="input-lustro w-full pl-10 pr-8"
+                placeholder="Cari perusahaan, domain, notes..."
+                className="input-lustro w-full pl-10 pr-8 py-2.5 text-[13px]"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
                   aria-label="Bersihkan pencarian"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1281,135 +1308,163 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
             </div>
 
             {/* Filter Periode Mingguan (Per Hari Senin) */}
-            <div>
-              <select
-                aria-label="Filter berdasarkan Periode Mingguan (Per Senin)"
-                value={selectedTimeRange}
-                onChange={(e) =>
-                  setSelectedTimeRange(
-                    e.target.value as
-                      | "ALL"
-                      | "CURRENT_MONDAY"
-                      | "PREVIOUS_MONDAY"
-                  )
-                }
-                className="input-lustro w-full"
-              >
-                <option value="ALL">Semua Waktu ({buyers.length})</option>
-                <option value="CURRENT_MONDAY">
-                  Baru Minggu Ini — {currentMondayInfo.label} (
-                  {currentWeekBuyers.length})
-                </option>
-                <option value="PREVIOUS_MONDAY">
-                  1 Minggu Lalu — {previousMondayInfo.label} (
-                  {previousWeekBuyers.length})
-                </option>
-              </select>
-            </div>
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Periode Mingguan"
+              value={selectedTimeRange}
+              onChange={(val) =>
+                setSelectedTimeRange(
+                  val as "ALL" | "CURRENT_MONDAY" | "PREVIOUS_MONDAY"
+                )
+              }
+              icon={<Calendar className="w-3.5 h-3.5" />}
+              options={[
+                { value: "ALL", label: "Semua Waktu", count: buyers.length },
+                {
+                  value: "CURRENT_MONDAY",
+                  label: `Baru Minggu Ini (${currentMondayInfo.label})`,
+                  count: currentWeekBuyers.length,
+                },
+                {
+                  value: "PREVIOUS_MONDAY",
+                  label: `1 Minggu Lalu (${previousMondayInfo.label})`,
+                  count: previousWeekBuyers.length,
+                },
+              ]}
+            />
 
-            <div>
-              <select
-                aria-label="Filter berdasarkan Sektor"
-                value={selectedSector}
-                onChange={(e) => setSelectedSector(e.target.value)}
-                className="input-lustro w-full"
-              >
-                <option value="ALL">All Sectors</option>
-                <option value="Bumi Sari Lokal">Bumi Sari Lokal</option>
-                <option value="Karaya Living">Karaya Living</option>
-                <option value="CROSS_SECTOR">Both Sectors</option>
-              </select>
-            </div>
+            {/* Filter Sektor */}
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Sektor"
+              value={selectedSector}
+              onChange={setSelectedSector}
+              icon={<Layers className="w-3.5 h-3.5" />}
+              options={[
+                { value: "ALL", label: "Semua Sektor" },
+                {
+                  value: "Bumi Sari Lokal",
+                  label: "Bumi Sari Lokal",
+                  dotClass: "bg-indigo-400",
+                },
+                {
+                  value: "Karaya Living",
+                  label: "Karaya Living",
+                  dotClass: "bg-pink-400",
+                },
+                {
+                  value: "CROSS_SECTOR",
+                  label: "Keduanya (Cross-Sector)",
+                  dotClass: "bg-cyan-400",
+                },
+              ]}
+            />
 
-            <div>
-              <select
-                aria-label="Filter berdasarkan Tag Produk"
-                value={selectedProductTag}
-                onChange={(e) => setSelectedProductTag(e.target.value)}
-                className="input-lustro w-full"
-              >
-                <option value="ALL">All Products</option>
-                <optgroup label="Bumi Sari Lokal">
-                  {BUMI_SARI_PRODUCTS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Karaya Living">
-                  {KARAYA_LIVING_PRODUCTS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
+            {/* Filter Produk (Searchable & Grouped) */}
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Produk"
+              value={selectedProductTag}
+              onChange={setSelectedProductTag}
+              icon={<Package className="w-3.5 h-3.5" />}
+              searchable
+              searchPlaceholder="Cari produk..."
+              options={[
+                { value: "ALL", label: "Semua Produk" },
+                ...BUMI_SARI_PRODUCTS.map<LustroSelectOption>((p) => ({
+                  value: p,
+                  label: p,
+                  group: "Bumi Sari Lokal",
+                })),
+                ...KARAYA_LIVING_PRODUCTS.map<LustroSelectOption>((p) => ({
+                  value: p,
+                  label: p,
+                  group: "Karaya Living",
+                })),
+              ]}
+            />
 
-            <div>
-              <select
-                aria-label="Filter berdasarkan Negara"
-                value={selectedCountry}
-                onChange={(e) => setSelectedCountry(e.target.value)}
-                className="input-lustro w-full"
-              >
-                <option value="ALL">All Countries</option>
-                {uniqueCountries.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Filter Negara (Searchable + Deduplicated + Counts) */}
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Negara"
+              value={selectedCountry}
+              onChange={setSelectedCountry}
+              icon={<Globe className="w-3.5 h-3.5" />}
+              searchable
+              searchPlaceholder="Ketik nama negara..."
+              options={[
+                {
+                  value: "ALL",
+                  label: "Semua Negara",
+                  count: uniqueCountries.length,
+                },
+                ...uniqueCountries.map<LustroSelectOption>((c) => ({
+                  value: c.label,
+                  label: c.label,
+                  count: c.count,
+                })),
+              ]}
+            />
 
             {/* Filter Pipeline Status */}
-            <div>
-              <select
-                aria-label="Filter berdasarkan Status Pipeline"
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="input-lustro w-full"
-              >
-                <option value="ALL">All Statuses</option>
-                {PIPELINE_STATUSES.map((st) => (
-                  <option key={st.value} value={st.value}>
-                    {st.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Status Pipeline"
+              value={selectedStatus}
+              onChange={setSelectedStatus}
+              icon={<Tag className="w-3.5 h-3.5" />}
+              options={[
+                { value: "ALL", label: "Semua Status" },
+                ...PIPELINE_STATUSES.map<LustroSelectOption>((st) => ({
+                  value: st.value,
+                  label: st.label,
+                  dotClass: st.dotColor,
+                })),
+              ]}
+            />
 
             {/* Filter Tingkat Kecocokan */}
-            <div>
-              <select
-                aria-label="Filter berdasarkan Tingkat Kecocokan"
-                value={selectedFitLevel}
-                onChange={(e) => setSelectedFitLevel(e.target.value)}
-                className="input-lustro w-full"
-              >
-                <option value="ALL">Semua Kecocokan</option>
-                <option value="Sangat Cocok">Sangat Cocok</option>
-                <option value="Cocok">Cocok</option>
-                <option value="Tidak Cocok">Tidak Cocok</option>
-                <option value="UNRATED">Belum Dinilai</option>
-              </select>
-            </div>
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Tingkat Kecocokan"
+              value={selectedFitLevel}
+              onChange={setSelectedFitLevel}
+              icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+              options={[
+                { value: "ALL", label: "Semua Kecocokan" },
+                {
+                  value: "Sangat Cocok",
+                  label: "Sangat Cocok",
+                  dotClass: "bg-emerald-400",
+                },
+                {
+                  value: "Cocok",
+                  label: "Cocok",
+                  dotClass: "bg-cyan-400",
+                },
+                {
+                  value: "Tidak Cocok",
+                  label: "Tidak Cocok",
+                  dotClass: "bg-rose-400",
+                },
+                {
+                  value: "UNRATED",
+                  label: "Belum Dinilai",
+                  dotClass: "bg-white/35",
+                },
+              ]}
+            />
 
             {/* Urutkan (Sort) */}
-            <div>
-              <select
-                aria-label="Urutkan daftar perusahaan"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="input-lustro w-full"
-              >
-                <option value="TARGET">Urutkan: Prioritas Target</option>
-                <option value="NEWEST">Urutkan: Terbaru Diinput</option>
-                <option value="NAME_ASC">Urutkan: Nama (A–Z)</option>
-                <option value="COUNTRY_ASC">Urutkan: Negara (A–Z)</option>
-                <option value="LAST_EMAIL">Urutkan: Terakhir Di-email</option>
-              </select>
-            </div>
+            <LustroSelect
+              ariaLabel="Urutkan daftar perusahaan"
+              value={sortBy}
+              defaultValue="TARGET"
+              onChange={(val) => setSortBy(val as SortOption)}
+              icon={<ArrowUpDown className="w-3.5 h-3.5" />}
+              options={[
+                { value: "TARGET", label: "Urutkan: Prioritas Target" },
+                { value: "NEWEST", label: "Urutkan: Terbaru Diinput" },
+                { value: "NAME_ASC", label: "Urutkan: Nama (A–Z)" },
+                { value: "COUNTRY_ASC", label: "Urutkan: Negara (A–Z)" },
+                { value: "LAST_EMAIL", label: "Urutkan: Terakhir Di-email" },
+              ]}
+            />
           </div>
 
           {hasActiveFilters && (
@@ -1720,7 +1775,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                                 e.target.value as PipelineStatus
                               )
                             }
-                            className={`px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer focus:outline-none ${statusMeta.colorClass}`}
+                            className={`lustro-native-select px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer focus:outline-none ${statusMeta.colorClass}`}
                           >
                             {!PIPELINE_STATUSES.some(
                               (s) => s.value === buyer.pipeline_status

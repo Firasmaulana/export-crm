@@ -29,16 +29,33 @@ export default function AnalyticsCards({
     b.sectors?.includes("Karaya Living")
   ).length;
 
-  // Hitung distribusi negara teratas
-  const countryMap = new Map<string, number>();
+  // Hitung distribusi negara teratas (gabungkan huruf besar/kecil seperti "egypt" & "Egypt")
+  const countryMap = new Map<string, { label: string; count: number }>();
   for (const b of buyers) {
-    const c = (b.country || "").trim();
-    if (!c) continue;
-    countryMap.set(c, (countryMap.get(c) || 0) + 1);
+    const raw = (b.country || "").trim();
+    if (!raw) continue;
+    const key = raw.toLowerCase();
+    const existing = countryMap.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (
+        existing.label[0] === existing.label[0].toLowerCase() &&
+        raw[0] === raw[0].toUpperCase()
+      ) {
+        existing.label = raw;
+      }
+    } else {
+      const pretty =
+        raw === raw.toLowerCase()
+          ? raw.replace(/\b\w/g, (ch) => ch.toUpperCase())
+          : raw;
+      countryMap.set(key, { label: pretty, count: 1 });
+    }
   }
-  const topCountries = Array.from(countryMap.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
+  const topCountries: [string, number][] = Array.from(countryMap.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4)
+    .map((item) => [item.label, item.count]);
 
   return (
     <section

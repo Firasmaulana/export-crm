@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, sans-serif;
   --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
@@ -240,6 +241,104 @@ dialog::backdrop {
 
 .table-wrapper {
   container-type: inline-size;
+  --scrollbar-thumb: rgba(165, 180, 252, 0.35);
+  --scrollbar-track: transparent;
   scrollbar-width: thin;
-  scrollbar-color: rgba(165, 180, 252, 0.3) transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* Custom Dark Scrollbars (Modern CSS + WebKit Fallback) */
+.lustro-scroll {
+  --scrollbar-thumb: rgba(165, 180, 252, 0.38);
+  --scrollbar-track: rgba(255, 255, 255, 0.03);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .lustro-scroll,
+  .table-wrapper {
+    scrollbar-width: auto;
+  }
+
+  .lustro-scroll::-webkit-scrollbar,
+  .table-wrapper::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  .lustro-scroll::-webkit-scrollbar-track,
+  .table-wrapper::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 999px;
+  }
+
+  .lustro-scroll::-webkit-scrollbar-thumb,
+  .table-wrapper::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+}
+
+/* Modern Customizable Native <select> (Chrome/Edge 135+, Safari 27+, graceful fallback) */
+@supports (appearance: base-select) {
+  select.input-lustro,
+  select.lustro-native-select {
+    appearance: base-select;
+    align-items: center;
+  }
+
+  select.input-lustro::picker(select),
+  select.lustro-native-select::picker(select) {
+    appearance: base-select;
+    background: #0e1528;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px;
+    padding: 6px;
+    margin-top: 6px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(165, 180, 252, 0.38) transparent;
+  }
+
+  select.input-lustro::picker-icon,
+  select.lustro-native-select::picker-icon {
+    color: rgba(255, 255, 255, 0.5);
+    transition: transform 0.2s var(--ee);
+  }
+
+  select.input-lustro:open::picker-icon,
+  select.lustro-native-select:open::picker-icon {
+    transform: rotate(180deg);
+    color: var(--indigo-soft);
+  }
+
+  select.input-lustro option,
+  select.lustro-native-select option {
+    padding: 8px 10px;
+    border-radius: 10px;
+    color: rgba(255, 255, 255, 0.85);
+    background: transparent;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  select.input-lustro option:hover,
+  select.lustro-native-select option:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+  }
+
+  select.input-lustro option:checked,
+  select.lustro-native-select option:checked {
+    background: rgba(99, 102, 241, 0.22);
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  select.input-lustro option::checkmark,
+  select.lustro-native-select option::checkmark {
+    color: var(--indigo-soft);
+  }
 }
