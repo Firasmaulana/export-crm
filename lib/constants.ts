@@ -171,23 +171,20 @@ export const PIPELINE_STATUSES: {
 
 export const FIT_LEVEL_META: Record<
   FitLevel,
-  { label: string; badgeClass: string; icon: string }
+  { label: string; badgeClass: string }
 > = {
   "Sangat Cocok": {
     label: "Sangat Cocok",
     badgeClass:
       "bg-emerald-500/15 text-emerald-300 border-emerald-400/35 font-semibold",
-    icon: "★",
   },
   Cocok: {
     label: "Cocok",
     badgeClass: "bg-cyan-500/12 text-cyan-200 border-cyan-400/30 font-medium",
-    icon: "✓",
   },
   "Tidak Cocok": {
     label: "Tidak Cocok",
     badgeClass: "bg-rose-500/12 text-rose-300 border-rose-400/25 font-medium",
-    icon: "✕",
   },
 };
 

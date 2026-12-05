@@ -639,13 +639,13 @@ export default function BuyerFormModal({
                 — Belum Dinilai —
               </option>
               <option value="Sangat Cocok" className="bg-[#0d1220]">
-                ★ Sangat Cocok
+                Sangat Cocok
               </option>
               <option value="Cocok" className="bg-[#0d1220]">
-                ✓ Cocok
+                Cocok
               </option>
               <option value="Tidak Cocok" className="bg-[#0d1220]">
-                ✕ Tidak Cocok
+                Tidak Cocok
               </option>
             </select>
           </div>

@@ -574,16 +574,16 @@ export default function AiScreeningModal({
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px]">
                 <span className="text-emerald-300">
-                  ★ Sangat Cocok: <strong>{stats.sangatCocok}</strong>
+                  Sangat Cocok: <strong>{stats.sangatCocok}</strong>
                 </span>
                 <span className="text-cyan-200">
-                  ✓ Cocok: <strong>{stats.cocok}</strong>
+                  Cocok: <strong>{stats.cocok}</strong>
                 </span>
                 <span className="text-rose-300">
-                  ✕ Tidak Cocok: <strong>{stats.tidakCocok}</strong>
+                  Tidak Cocok: <strong>{stats.tidakCocok}</strong>
                 </span>
                 <span className="text-amber-300">
-                  ⚠ Cek Manual: <strong>{stats.manual}</strong>
+                  Cek Manual: <strong>{stats.manual}</strong>
                 </span>
               </div>
             </div>
@@ -647,12 +647,12 @@ export default function AiScreeningModal({
                         }`}
                       >
                         {log.verdict === "Sangat Cocok"
-                          ? "★ Sangat Cocok"
+                          ? "Sangat Cocok"
                           : log.verdict === "Cocok"
-                          ? "✓ Cocok"
+                          ? "Cocok"
                           : log.verdict === "Tidak Cocok"
-                          ? "✕ Tidak Cocok"
-                          : "⚠ Perlu Cek Manual"}
+                          ? "Tidak Cocok"
+                          : "Perlu Cek Manual"}
                       </span>
                     </div>
                   </div>

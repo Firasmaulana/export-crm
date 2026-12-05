@@ -1347,9 +1347,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                                     buyer.ai_summary ||
                                     `Tingkat kecocokan: ${meta.label}`
                                   }
-                                  className={`px-2 py-0.5 rounded-full text-[10px] inline-flex items-center gap-1 border ${meta.badgeClass}`}
+                                  className={`px-2 py-0.5 rounded-full text-[10px] inline-flex items-center border ${meta.badgeClass}`}
                                 >
-                                  <span>{meta.icon}</span>
                                   <span>{meta.label}</span>
                                 </span>
                               </div>
