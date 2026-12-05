@@ -191,25 +191,27 @@ h4,
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-/* Inputs & Selects */
-.input-lustro {
-  background: rgba(13, 18, 32, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  color: #ffffff;
-  font-size: 13.5px;
-  padding: 10px 14px;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
+/* Inputs & Selects (dalam @layer components agar utility Tailwind seperti pl-10 / pr-10 selalu menang) */
+@layer components {
+  .input-lustro {
+    background: rgba(13, 18, 32, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    color: #ffffff;
+    font-size: 13.5px;
+    padding: 10px 14px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
 
-.input-lustro::placeholder {
-  color: rgba(255, 255, 255, 0.32);
-}
+  .input-lustro::placeholder {
+    color: rgba(255, 255, 255, 0.32);
+  }
 
-.input-lustro:focus {
-  outline: none;
-  border-color: rgba(165, 180, 252, 0.55);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+  .input-lustro:focus {
+    outline: none;
+    border-color: rgba(165, 180, 252, 0.55);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+  }
 }
 
 /* Native Modal Dialogs */
