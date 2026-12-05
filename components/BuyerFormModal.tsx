@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   BUMI_SARI_PRODUCTS,
   BuyerRecord,
+  FitLevel,
+  getBuyerFitLevel,
   KARAYA_LIVING_PRODUCTS,
   PIPELINE_STATUSES,
   PipelineStatus,
@@ -57,6 +59,7 @@ export default function BuyerFormModal({
   const [productTags, setProductTags] = useState<string[]>([]);
   const [pipelineStatus, setPipelineStatus] =
     useState<PipelineStatus>("New Lead");
+  const [fitLevel, setFitLevel] = useState<FitLevel | "">("");
   const [lastEmailAt, setLastEmailAt] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
 
@@ -88,6 +91,7 @@ export default function BuyerFormModal({
       );
       setProductTags(initialBuyer.product_tags || []);
       setPipelineStatus(initialBuyer.pipeline_status || "New Lead");
+      setFitLevel(getBuyerFitLevel(initialBuyer) || "");
       setLastEmailAt(initialBuyer.last_email_at || null);
       setNotes(initialBuyer.notes || "");
       setDuplicateMatches([]);
@@ -104,6 +108,7 @@ export default function BuyerFormModal({
       setSectors(["Bumi Sari Lokal"]);
       setProductTags([]);
       setPipelineStatus("New Lead");
+      setFitLevel("");
       setLastEmailAt(null);
       setNotes("");
       setDuplicateMatches([]);
@@ -241,7 +246,12 @@ export default function BuyerFormModal({
       return;
     }
 
-    if (sectors.length === 0 && productTags.length === 0) {
+    if (
+      fitLevel !== "Tidak Cocok" &&
+      pipelineStatus !== "Tidak Cocok" &&
+      sectors.length === 0 &&
+      productTags.length === 0
+    ) {
       setErrorMsg("Pilih minimal 1 produk yang relevan.");
       return;
     }
@@ -262,6 +272,15 @@ export default function BuyerFormModal({
         sectors: inferSectorsFromProductTags(productTags, sectors),
         product_tags: productTags,
         pipeline_status: pipelineStatus,
+        ai_verdict: fitLevel || null,
+        ai_confidence:
+          fitLevel === "Sangat Cocok"
+            ? "Tinggi"
+            : fitLevel === "Cocok"
+            ? "Sedang"
+            : fitLevel === "Tidak Cocok"
+            ? "Tinggi"
+            : null,
         last_email_at: lastEmailAt,
         notes,
         created_by: editingBuyer?.created_by || currentUserEmail,
@@ -594,6 +613,41 @@ export default function BuyerFormModal({
                 </span>
               </div>
             )}
+          </div>
+
+          <div>
+            <label
+              htmlFor="buyer-fit-level"
+              className="block font-mono-label text-white/55 mb-2"
+            >
+              Tingkat Kecocokan
+            </label>
+            <select
+              id="buyer-fit-level"
+              name="fit_level"
+              value={fitLevel}
+              onChange={(e) => {
+                const val = e.target.value as FitLevel | "";
+                setFitLevel(val);
+                if (val === "Tidak Cocok" && pipelineStatus === "New Lead") {
+                  setPipelineStatus("Tidak Cocok");
+                }
+              }}
+              className="input-lustro w-full"
+            >
+              <option value="" className="bg-[#0d1220]">
+                — Belum Dinilai —
+              </option>
+              <option value="Sangat Cocok" className="bg-[#0d1220]">
+                ★ Sangat Cocok
+              </option>
+              <option value="Cocok" className="bg-[#0d1220]">
+                ✓ Cocok
+              </option>
+              <option value="Tidak Cocok" className="bg-[#0d1220]">
+                ✕ Tidak Cocok
+              </option>
+            </select>
           </div>
         </div>
 

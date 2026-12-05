@@ -106,13 +106,14 @@ function buildSystemInstruction(): string {
 ATURAN ANTI-HALUSINASI (WAJIB DIPATUHI):
 1. Keputusan HANYA boleh didasarkan pada teks website yang diberikan. JANGAN mengarang informasi yang tidak ada di teks website.
 2. Pilih verdict:
-   - "Cocok": HANYA jika bisnis perusahaan jelas relevan sebagai importir, distributor, grosir (wholesaler), trader, retailer makanan sehat/organik/natural/gourmet, produsen F&B/kosmetik alami (untuk Bumi Sari Lokal), ATAU retailer/importir/distributor kitchenware, tableware, homeware, hospitality/HORECA, craft/giftware (untuk Karaya Living), DAN cocok dengan minimal 1 produk resmi.
+   - "Sangat Cocok": HANYA jika bisnis perusahaan SECARA LANGSUNG dan sangat kuat merupakan importir, distributor, grosir (wholesaler), trader, atau ritel spesialis makanan sehat/organik/natural/minyak nabati/madu/pemanis alami/cuka/teh herbal (untuk Bumi Sari Lokal) ATAU spesialis kitchenware/tableware/wooden homeware/kerajinan kayu (untuk Karaya Living) yang sangat tepat untuk minimal 1 produk resmi kita (confidence "Tinggi").
+   - "Cocok": Jika perusahaan bergerak di bidang F&B umum, supermarket/grocery, trading pangan, HORECA/hospitality, kosmetik alami, atau home & living/giftware umum yang potensial membeli produk kita meski katalog websitenya lebih luas/umum.
    - "Tidak Cocok": Jika isi website JELAS menunjukkan industri yang tidak berkaitan (contoh: IT/software, konstruksi, otomotif, alat berat, tekstil/fashion murni, keuangan, elektronik, obat kimia murni tanpa makanan alami, logistik murni tanpa trading produk pangan/homeware, dsb).
    - "Perlu Cek Manual": Jika isi website tidak jelas, terlalu umum, bahasa/teksnya membingungkan, atau Anda tidak yakin (confidence "Rendah").
 3. Field "sectors" HANYA boleh berisi "Bumi Sari Lokal" dan/atau "Karaya Living" (kosongkan [] jika Tidak Cocok atau Perlu Cek Manual).
 4. Field "product_tags" HANYA boleh berisi nama produk PERSIS seperti daftar resmi di atas (kosongkan [] jika Tidak Cocok atau Perlu Cek Manual). Pilih 1-5 produk yang paling relevan saja, jangan memilih semua produk secara asal.
 5. Field "summary": Tulis 1 kalimat singkat dalam Bahasa Indonesia mengenai bidang usaha asli perusahaan berdasarkan websitenya.
-6. Field "reason": Tulis 1 kalimat singkat dalam Bahasa Indonesia alasan mengapa cocok / tidak cocok / perlu cek manual.
+6. Field "reason": Tulis 1 kalimat singkat dalam Bahasa Indonesia alasan mengapa sangat cocok / cocok / tidak cocok / perlu cek manual.
 7. Field "suggested_country": Isi nama negara dalam bahasa Inggris (misal "Egypt", "Germany", "Netherlands") HANYA jika negara di data awal kosong DAN tertulis jelas di website. Jika tidak jelas atau sudah ada, isi "".
 8. Field "suggested_email" & "suggested_whatsapp": Isi HANYA jika kosong di data awal DAN tertulis eksplisit di website atau daftar kontak ditemukan. Jangan mengarang email/nomor!
 
@@ -121,7 +122,7 @@ Keluarkan output HANYA berupa JSON valid dengan format:
   "results": [
     {
       "id": "<id buyer persis seperti input>",
-      "verdict": "Cocok" | "Tidak Cocok" | "Perlu Cek Manual",
+      "verdict": "Sangat Cocok" | "Cocok" | "Tidak Cocok" | "Perlu Cek Manual",
       "confidence": "Tinggi" | "Sedang" | "Rendah",
       "sectors": ["Bumi Sari Lokal" | "Karaya Living"],
       "product_tags": ["<nama produk persis dari daftar resmi>"],
@@ -224,7 +225,12 @@ async function callGeminiProvider(
             id: { type: "STRING" },
             verdict: {
               type: "STRING",
-              enum: ["Cocok", "Tidak Cocok", "Perlu Cek Manual"],
+              enum: [
+                "Sangat Cocok",
+                "Cocok",
+                "Tidak Cocok",
+                "Perlu Cek Manual",
+              ],
             },
             confidence: {
               type: "STRING",
@@ -427,6 +433,7 @@ function sanitizeAnalysisItem(
 
   const rawVerdict = String(raw.verdict || "").trim();
   let verdict: AiVerdict =
+    rawVerdict === "Sangat Cocok" ||
     rawVerdict === "Cocok" ||
     rawVerdict === "Tidak Cocok" ||
     rawVerdict === "Perlu Cek Manual"
@@ -458,21 +465,26 @@ function sanitizeAnalysisItem(
       (s): s is SectorName => s === "Bumi Sari Lokal" || s === "Karaya Living"
     );
 
-  const finalSectors =
-    verdict === "Cocok"
-      ? inferSectorsFromProductTags(validTags, validSectors)
-      : [];
+  const isPositiveVerdict = verdict === "Sangat Cocok" || verdict === "Cocok";
 
   let summary = String(raw.summary || "").trim().slice(0, 240);
   let reason = String(raw.reason || "").trim().slice(0, 240);
 
-  // Lapisan anti-halusinasi: jika AI bilang Cocok tapi tidak ada produk resmi atau ragu-ragu -> Perlu Cek Manual
-  if (verdict === "Cocok" && (validTags.length === 0 || confidence === "Rendah")) {
+  // Lapisan anti-halusinasi: jika diklaim Cocok/Sangat Cocok tapi tidak ada produk resmi atau ragu-ragu -> Perlu Cek Manual
+  if (isPositiveVerdict && (validTags.length === 0 || confidence === "Rendah")) {
     verdict = "Perlu Cek Manual";
     reason =
       reason ||
-      "Keyakinan AI rendah atau produk relevan belum cukup jelas di website.";
+      "Keyakinan rendah atau produk relevan belum cukup jelas di website.";
+  } else if (verdict === "Sangat Cocok" && confidence !== "Tinggi") {
+    // Hanya boleh "Sangat Cocok" bila keyakinan Tinggi
+    verdict = "Cocok";
   }
+
+  const finalPositive = verdict === "Sangat Cocok" || verdict === "Cocok";
+  const finalSectors = finalPositive
+    ? inferSectorsFromProductTags(validTags, validSectors)
+    : [];
 
   // Validasi kontak & negara saran (hanya terima jika format valid)
   const rawEmail = String(raw.suggested_email || "").trim().toLowerCase();
@@ -496,7 +508,9 @@ function sanitizeAnalysisItem(
   }
   if (!reason) {
     reason =
-      verdict === "Cocok"
+      verdict === "Sangat Cocok"
+        ? "Sangat relevan langsung dengan katalog produk ekspor utama kita."
+        : verdict === "Cocok"
         ? "Bidang usaha sesuai dengan katalog produk ekspor."
         : verdict === "Tidak Cocok"
         ? "Bidang usaha tidak sesuai dengan produk F&B natural maupun woodenware."
@@ -507,8 +521,8 @@ function sanitizeAnalysisItem(
     id: buyer.id,
     verdict,
     confidence,
-    sectors: verdict === "Cocok" ? finalSectors : [],
-    product_tags: verdict === "Cocok" ? validTags : [],
+    sectors: finalPositive ? finalSectors : [],
+    product_tags: finalPositive ? validTags : [],
     summary,
     reason,
     suggested_country,

@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS public.buyers (
     )
   ),
   last_email_at TIMESTAMPTZ,
-  ai_verdict TEXT CHECK (ai_verdict IN ('Cocok', 'Tidak Cocok', 'Perlu Cek Manual')),
+  ai_verdict TEXT CHECK (ai_verdict IN ('Sangat Cocok', 'Cocok', 'Tidak Cocok', 'Perlu Cek Manual')),
   ai_confidence TEXT CHECK (ai_confidence IN ('Tinggi', 'Sedang', 'Rendah')),
   ai_summary TEXT DEFAULT '',
   ai_checked_at TIMESTAMPTZ,

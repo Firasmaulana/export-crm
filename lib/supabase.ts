@@ -179,6 +179,8 @@ export interface UpsertBuyerInput {
   product_tags: string[];
   pipeline_status: PipelineStatus;
   last_email_at?: string | null;
+  ai_verdict?: AiVerdict | null;
+  ai_confidence?: AiConfidence | null;
   notes: string;
   created_by: string;
 }
@@ -271,7 +273,7 @@ export async function saveBuyerRecord(
         }
       }
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         company_name: input.company_name.trim(),
         normalized_name,
         company_domain,
@@ -291,22 +293,52 @@ export async function saveBuyerRecord(
         created_by: input.created_by.trim(),
       };
 
+      if (input.ai_verdict !== undefined) {
+        payload.ai_verdict = input.ai_verdict;
+        payload.ai_confidence =
+          input.ai_confidence ??
+          (input.ai_verdict === "Sangat Cocok"
+            ? "Tinggi"
+            : input.ai_verdict === "Cocok"
+            ? "Sedang"
+            : input.ai_verdict === "Tidak Cocok"
+            ? "Tinggi"
+            : null);
+      }
+
       let insertRes = await supabase
         .from("buyers")
         .insert([payload])
         .select("*")
         .single();
 
+      // Fallback jika CHECK constraint ai_verdict belum mendukung 'Sangat Cocok'
+      if (
+        insertRes.error &&
+        (insertRes.error.code === "23514" || /ai_verdict/i.test(insertRes.error.message)) &&
+        payload.ai_verdict === "Sangat Cocok"
+      ) {
+        payload.ai_verdict = "Cocok";
+        payload.ai_confidence = "Tinggi";
+        insertRes = await supabase
+          .from("buyers")
+          .insert([payload])
+          .select("*")
+          .single();
+      }
+
       if (insertRes.error) {
-        // Fallback retry jika kolom last_email_at belum dibuat di Supabase
+        // Fallback retry jika kolom last_email_at / ai_* belum dibuat di Supabase
         if (
           insertRes.error.code === "42703" ||
-          insertRes.error.message.includes("last_email_at")
+          /last_email_at|ai_verdict|ai_confidence/i.test(insertRes.error.message)
         ) {
-          const { last_email_at, ...safePayload } = payload;
+          delete payload.last_email_at;
+          delete payload.ai_verdict;
+          delete payload.ai_confidence;
           insertRes = await supabase
             .from("buyers")
-            .insert([safePayload])
+            .insert([payload])
             .select("*")
             .single();
         }
@@ -345,6 +377,18 @@ export async function saveBuyerRecord(
       if (input.last_email_at !== undefined) {
         payload.last_email_at = input.last_email_at;
       }
+      if (input.ai_verdict !== undefined) {
+        payload.ai_verdict = input.ai_verdict;
+        payload.ai_confidence =
+          input.ai_confidence ??
+          (input.ai_verdict === "Sangat Cocok"
+            ? "Tinggi"
+            : input.ai_verdict === "Cocok"
+            ? "Sedang"
+            : input.ai_verdict === "Tidak Cocok"
+            ? "Tinggi"
+            : null);
+      }
 
       let updateRes = await supabase
         .from("buyers")
@@ -353,13 +397,31 @@ export async function saveBuyerRecord(
         .select("*")
         .single();
 
+      // Fallback jika CHECK constraint ai_verdict belum mendukung 'Sangat Cocok'
+      if (
+        updateRes.error &&
+        (updateRes.error.code === "23514" || /ai_verdict/i.test(updateRes.error.message)) &&
+        payload.ai_verdict === "Sangat Cocok"
+      ) {
+        payload.ai_verdict = "Cocok";
+        payload.ai_confidence = "Tinggi";
+        updateRes = await supabase
+          .from("buyers")
+          .update(payload)
+          .eq("id", input.id)
+          .select("*")
+          .single();
+      }
+
       if (updateRes.error) {
-        // Fallback retry jika kolom last_email_at belum dibuat di Supabase
+        // Fallback retry jika kolom last_email_at / ai_* belum dibuat di Supabase
         if (
           updateRes.error.code === "42703" ||
-          updateRes.error.message.includes("last_email_at")
+          /last_email_at|ai_verdict|ai_confidence/i.test(updateRes.error.message)
         ) {
           delete payload.last_email_at;
+          delete payload.ai_verdict;
+          delete payload.ai_confidence;
           updateRes = await supabase
             .from("buyers")
             .update(payload)
@@ -751,7 +813,10 @@ export async function applyAiBuyerAnalysis(
   let nextTags: string[] = [];
   let nextSectors: SectorName[] = [];
 
-  if (analysis.verdict === "Cocok" && validAiTags.length > 0) {
+  const isPositiveFit =
+    analysis.verdict === "Sangat Cocok" || analysis.verdict === "Cocok";
+
+  if (isPositiveFit && validAiTags.length > 0) {
     nextTags = Array.from(new Set([...existingOfficialTags, ...validAiTags]));
     const validAiSectors = (analysis.sectors || []).filter(
       (s): s is SectorName => s === "Bumi Sari Lokal" || s === "Karaya Living"
@@ -824,7 +889,24 @@ export async function applyAiBuyerAnalysis(
       .select("*")
       .single();
 
-    // Fallback 1: kolom ai_* belum ditambahkan di Supabase
+    // Fallback 1: constraint ai_verdict belum mendukung 'Sangat Cocok'
+    // Simpan sebagai 'Cocok' + confidence 'Tinggi' (tetap tampil 'Sangat Cocok' di UI!)
+    if (
+      res.error &&
+      (res.error.code === "23514" || /ai_verdict/i.test(res.error.message)) &&
+      updatePayload.ai_verdict === "Sangat Cocok"
+    ) {
+      updatePayload.ai_verdict = "Cocok";
+      updatePayload.ai_confidence = "Tinggi";
+      res = await supabase
+        .from("buyers")
+        .update(updatePayload)
+        .eq("id", buyer.id)
+        .select("*")
+        .single();
+    }
+
+    // Fallback 2: kolom ai_* belum ditambahkan di Supabase
     if (
       res.error &&
       (res.error.code === "42703" || /ai_(verdict|confidence|summary|checked_at|provider)/i.test(res.error.message))

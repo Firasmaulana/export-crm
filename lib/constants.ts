@@ -1,6 +1,7 @@
 export type SectorName = "Bumi Sari Lokal" | "Karaya Living";
 
-export type AiVerdict = "Cocok" | "Tidak Cocok" | "Perlu Cek Manual";
+export type FitLevel = "Sangat Cocok" | "Cocok" | "Tidak Cocok";
+export type AiVerdict = FitLevel | "Perlu Cek Manual";
 export type AiConfidence = "Tinggi" | "Sedang" | "Rendah";
 
 export type PipelineStatus =
@@ -167,3 +168,45 @@ export const PIPELINE_STATUSES: {
     dotColor: "bg-zinc-400",
   },
 ];
+
+export const FIT_LEVEL_META: Record<
+  FitLevel,
+  { label: string; badgeClass: string; icon: string }
+> = {
+  "Sangat Cocok": {
+    label: "Sangat Cocok",
+    badgeClass:
+      "bg-emerald-500/15 text-emerald-300 border-emerald-400/35 font-semibold",
+    icon: "★",
+  },
+  Cocok: {
+    label: "Cocok",
+    badgeClass: "bg-cyan-500/12 text-cyan-200 border-cyan-400/30 font-medium",
+    icon: "✓",
+  },
+  "Tidak Cocok": {
+    label: "Tidak Cocok",
+    badgeClass: "bg-rose-500/12 text-rose-300 border-rose-400/25 font-medium",
+    icon: "✕",
+  },
+};
+
+/**
+ * Mengembalikan label kecocokan perusahaan ("Sangat Cocok" | "Cocok" | "Tidak Cocok" | null)
+ * tanpa tulisan "AI", kompatibel dengan data lama (Cocok + Tinggi => Sangat Cocok).
+ */
+export function getBuyerFitLevel(buyer: BuyerRecord): FitLevel | null {
+  if (
+    buyer.ai_verdict === "Tidak Cocok" ||
+    buyer.pipeline_status === "Tidak Cocok"
+  ) {
+    return "Tidak Cocok";
+  }
+  if (buyer.ai_verdict === "Sangat Cocok") {
+    return "Sangat Cocok";
+  }
+  if (buyer.ai_verdict === "Cocok") {
+    return buyer.ai_confidence === "Tinggi" ? "Sangat Cocok" : "Cocok";
+  }
+  return null;
+}

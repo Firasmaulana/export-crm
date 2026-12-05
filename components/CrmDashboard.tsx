@@ -5,6 +5,8 @@ import {
   ALL_PRODUCTS,
   BUMI_SARI_PRODUCTS,
   BuyerRecord,
+  FIT_LEVEL_META,
+  getBuyerFitLevel,
   KARAYA_LIVING_PRODUCTS,
   PIPELINE_STATUSES,
   PipelineStatus,
@@ -356,6 +358,15 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
         }
 
         return true;
+      })
+      .sort((a, b) => {
+        const score = (rec: BuyerRecord) => {
+          const fit = getBuyerFitLevel(rec);
+          if (fit === "Sangat Cocok") return 0;
+          if (fit === "Cocok") return 1;
+          return 2;
+        };
+        return score(a) - score(b);
       })
       .slice(0, 25);
   }, [buyers, selectedCountry, selectedSector, selectedProductTag]);
@@ -1322,6 +1333,26 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               </button>
                             ))}
                           </div>
+
+                          {(() => {
+                            const fitLevel = getBuyerFitLevel(buyer);
+                            if (!fitLevel) return null;
+                            const meta = FIT_LEVEL_META[fitLevel];
+                            return (
+                              <div className="mt-1.5">
+                                <span
+                                  title={
+                                    buyer.ai_summary ||
+                                    `Tingkat kecocokan: ${meta.label}`
+                                  }
+                                  className={`px-2 py-0.5 rounded-full text-[10px] inline-flex items-center gap-1 border ${meta.badgeClass}`}
+                                >
+                                  <span>{meta.icon}</span>
+                                  <span>{meta.label}</span>
+                                </span>
+                              </div>
+                            );
+                          })()}
 
                           {!isVerified && buyer.pipeline_status !== "Tidak Cocok" && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

@@ -199,15 +199,17 @@ export default function AiScreeningModal({
   }, [onClose]);
 
   const stats = useMemo(() => {
+    let sangatCocok = 0;
     let cocok = 0;
     let tidakCocok = 0;
     let manual = 0;
     for (const item of logs) {
-      if (item.verdict === "Cocok") cocok++;
+      if (item.verdict === "Sangat Cocok") sangatCocok++;
+      else if (item.verdict === "Cocok") cocok++;
       else if (item.verdict === "Tidak Cocok") tidakCocok++;
       else manual++;
     }
-    return { cocok, tidakCocok, manual };
+    return { sangatCocok, cocok, tidakCocok, manual };
   }, [logs]);
 
   const handleStartScreening = async () => {
@@ -570,11 +572,14 @@ export default function AiScreeningModal({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-3 text-[11px]">
+              <div className="flex flex-wrap items-center gap-3 text-[11px]">
                 <span className="text-emerald-300">
+                  ★ Sangat Cocok: <strong>{stats.sangatCocok}</strong>
+                </span>
+                <span className="text-cyan-200">
                   ✓ Cocok: <strong>{stats.cocok}</strong>
                 </span>
-                <span className="text-zinc-300">
+                <span className="text-rose-300">
                   ✕ Tidak Cocok: <strong>{stats.tidakCocok}</strong>
                 </span>
                 <span className="text-amber-300">
@@ -632,14 +637,22 @@ export default function AiScreeningModal({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                          log.verdict === "Cocok"
-                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                          log.verdict === "Sangat Cocok"
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/35"
+                            : log.verdict === "Cocok"
+                            ? "bg-cyan-500/12 text-cyan-200 border-cyan-400/30"
                             : log.verdict === "Tidak Cocok"
-                            ? "bg-zinc-500/20 text-zinc-300 border-zinc-400/30"
+                            ? "bg-rose-500/12 text-rose-300 border-rose-400/25"
                             : "bg-amber-500/15 text-amber-200 border-amber-400/30"
                         }`}
                       >
-                        {log.verdict} ({log.confidence})
+                        {log.verdict === "Sangat Cocok"
+                          ? "★ Sangat Cocok"
+                          : log.verdict === "Cocok"
+                          ? "✓ Cocok"
+                          : log.verdict === "Tidak Cocok"
+                          ? "✕ Tidak Cocok"
+                          : "⚠ Perlu Cek Manual"}
                       </span>
                     </div>
                   </div>

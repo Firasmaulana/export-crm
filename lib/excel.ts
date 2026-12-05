@@ -1,5 +1,12 @@
 import * as XLSX from "xlsx";
-import { BuyerRecord, PipelineStatus, SectorName, PIPELINE_STATUSES } from "./constants";
+import {
+  ALL_PRODUCTS,
+  BuyerRecord,
+  getBuyerFitLevel,
+  PIPELINE_STATUSES,
+  PipelineStatus,
+  SectorName,
+} from "./constants";
 import {
   extractRootDomain,
   inferSectorsFromProductTags,
@@ -296,14 +303,24 @@ export function parseAndDeduplicateExcelBuffer(
       ]);
       const explicitSectorsStr = getColumnValue(row, ["Sectors", "Sektor"]);
 
-      const rowTags = explicitTagsStr
+      // Hanya masukkan tag produk yang benar-benar termasuk katalog resmi Bumi Sari Lokal / Karaya Living
+      // (abaikan deskripsi produk umum bawaan file Excel seperti "Batik", "Jewelry", "Furniture", dll.)
+      const officialByLower = new Map(
+        ALL_PRODUCTS.map((p) => [p.toLowerCase(), p])
+      );
+      const parsedExplicitTags = explicitTagsStr
         ? explicitTagsStr
             .split(/[,;]/)
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : mapping.productTag
-        ? [mapping.productTag]
+            .map((t) => officialByLower.get(t.trim().toLowerCase()))
+            .filter((t): t is string => Boolean(t))
         : [];
+
+      const rowTags =
+        parsedExplicitTags.length > 0
+          ? parsedExplicitTags
+          : mapping.productTag
+          ? [mapping.productTag]
+          : [];
 
       const rowSectors: SectorName[] = explicitSectorsStr
         ? (explicitSectorsStr
@@ -453,6 +470,7 @@ export function exportBuyersToExcel(
     Sektor: (b.sectors || []).join(", "),
     "Product Tags": (b.product_tags || []).join(", "),
     "Pipeline Status": b.pipeline_status,
+    Kecocokan: getBuyerFitLevel(b) || "",
     "Terakhir Di-email": b.last_email_at
       ? new Date(b.last_email_at).toLocaleString("id-ID")
       : "",
@@ -484,6 +502,7 @@ export function exportBuyersToExcel(
     { wch: 28 }, // Sektor
     { wch: 48 }, // Product Tags
     { wch: 22 }, // Pipeline Status
+    { wch: 16 }, // Kecocokan
     { wch: 22 }, // Terakhir Di-email
     { wch: 22 }, // PIC
     { wch: 30 }, // Email
