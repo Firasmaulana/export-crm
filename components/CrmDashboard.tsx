@@ -28,6 +28,7 @@ import {
   filterBuyersByMondayRange,
   getMondayWeekRange,
 } from "@/lib/excel";
+import { getBuyerOutreachTiming } from "@/lib/outreach-timing";
 import { AuthenticatedUser } from "./AuthGate";
 import AiScreeningModal from "./AiScreeningModal";
 import AnalyticsCards from "./AnalyticsCards";
@@ -183,7 +184,9 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
   const [selectedCountry, setSelectedCountry] = useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [selectedFitLevel, setSelectedFitLevel] = useState<string>("ALL");
+  const [selectedSendWindow, setSelectedSendWindow] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<SortOption>("TARGET");
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [selectedTimeRange, setSelectedTimeRange] = useState<
     "ALL" | "CURRENT_MONDAY" | "PREVIOUS_MONDAY"
   >("ALL");
@@ -238,6 +241,13 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
       // ignore
     }
   };
+
+  useEffect(() => {
+    const clockTimer = setInterval(() => {
+      setNowDate(new Date());
+    }, 60_000);
+    return () => clearInterval(clockTimer);
+  }, []);
 
   useEffect(() => {
     loadBuyers();
@@ -574,6 +584,24 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
         }
       }
 
+      if (selectedSendWindow !== "ALL") {
+        const timing = getBuyerOutreachTiming(b.country, b.city, nowDate);
+        if (!timing) return false;
+        if (selectedSendWindow === "ACTIVE" && timing.status !== "ACTIVE") {
+          return false;
+        }
+        if (selectedSendWindow === "UPCOMING" && timing.status !== "UPCOMING") {
+          return false;
+        }
+        if (
+          selectedSendWindow === "ACTIVE_OR_UPCOMING" &&
+          timing.status !== "ACTIVE" &&
+          timing.status !== "UPCOMING"
+        ) {
+          return false;
+        }
+      }
+
       if (q) {
         const haystack = [
           b.company_name,
@@ -642,6 +670,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     selectedCountry,
     selectedStatus,
     selectedFitLevel,
+    selectedSendWindow,
+    nowDate,
     sortBy,
     showTargetQueueOnly,
     targetQueue,
@@ -659,6 +689,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     selectedCountry,
     selectedStatus,
     selectedFitLevel,
+    selectedSendWindow,
     selectedTimeRange,
     sortBy,
     showTargetQueueOnly,
@@ -711,6 +742,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     selectedCountry !== "ALL" ||
     selectedStatus !== "ALL" ||
     selectedFitLevel !== "ALL" ||
+    selectedSendWindow !== "ALL" ||
     selectedTimeRange !== "ALL" ||
     showTargetQueueOnly;
 
@@ -722,6 +754,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
     setSelectedCountry("ALL");
     setSelectedStatus("ALL");
     setSelectedFitLevel("ALL");
+    setSelectedSendWindow("ALL");
     setSelectedTimeRange("ALL");
     setSortBy("TARGET");
     setShowTargetQueueOnly(false);
@@ -1280,8 +1313,8 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
           aria-label="Pencarian dan Filter Buyer"
           className="glass-card p-3.5 relative z-20"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
-            <div className="relative">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 items-center">
+            <div className="relative sm:col-span-2 lg:col-span-1 xl:col-span-2">
               <Search className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -1450,6 +1483,32 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
               ]}
             />
 
+            {/* Filter Waktu Kirim Email (Berdasarkan Jam Kerja Lokal) */}
+            <LustroSelect
+              ariaLabel="Filter berdasarkan Waktu Kirim Email"
+              value={selectedSendWindow}
+              onChange={setSelectedSendWindow}
+              icon={<Clock className="w-3.5 h-3.5" />}
+              options={[
+                { value: "ALL", label: "Semua Waktu Kirim" },
+                {
+                  value: "ACTIVE",
+                  label: "Jam Kerja Aktif",
+                  dotClass: "bg-emerald-400",
+                },
+                {
+                  value: "UPCOMING",
+                  label: "Menjelang Jam Kerja",
+                  dotClass: "bg-amber-400",
+                },
+                {
+                  value: "ACTIVE_OR_UPCOMING",
+                  label: "Aktif & Menjelang Jam Kerja",
+                  dotClass: "bg-cyan-400",
+                },
+              ]}
+            />
+
             {/* Urutkan (Sort) */}
             <LustroSelect
               ariaLabel="Urutkan daftar perusahaan"
@@ -1481,6 +1540,14 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                     selectedFitLevel === "UNRATED"
                       ? "Belum Dinilai"
                       : selectedFitLevel
+                  }`}
+                {selectedSendWindow !== "ALL" &&
+                  ` • Waktu Kirim: ${
+                    selectedSendWindow === "ACTIVE"
+                      ? "Jam Kerja Aktif"
+                      : selectedSendWindow === "UPCOMING"
+                      ? "Menjelang Jam Kerja"
+                      : "Aktif & Menjelang Jam Kerja"
                   }`}
                 {selectedTimeRange === "CURRENT_MONDAY" &&
                   ` • Periode: ${currentMondayInfo.label}`}
@@ -1520,9 +1587,9 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                   </th>
                   <th
                     scope="col"
-                    className="py-4 px-4 font-display font-medium text-white/70 border-b border-white/10 min-w-[140px]"
+                    className="py-4 px-4 font-display font-medium text-white/70 border-b border-white/10 min-w-[190px]"
                   >
-                    Location
+                    Location &amp; Hours
                   </th>
                   <th
                     scope="col"
@@ -1646,7 +1713,7 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                           </div>
                         </th>
 
-                        {/* Location */}
+                        {/* Location & Corporate Email Timing */}
                         <td className="py-4 px-4">
                           <div className="text-white/85 font-medium text-xs">
                             {buyer.country || "—"}
@@ -1656,6 +1723,35 @@ export default function CrmDashboard({ user, onSignOut }: CrmDashboardProps) {
                               {buyer.city}
                             </div>
                           )}
+                          {(() => {
+                            const timing = getBuyerOutreachTiming(
+                              buyer.country,
+                              buyer.city,
+                              nowDate
+                            );
+                            if (!timing) return null;
+                            return (
+                              <div
+                                title={`Waktu lokal: ${timing.localDayName}, ${timing.localTimeStr} (${timing.timeZone}) • Hari kerja: ${timing.workdaysLabel} • Jam kerja lokal 09:00–17:00 = ${timing.wibWorkWindow}`}
+                                className="mt-2 pt-1.5 border-t border-white/6 space-y-0.5"
+                              >
+                                <div className="flex items-center gap-1.5 text-[11px]">
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${timing.dotClass}`}
+                                  />
+                                  <span className={`font-medium ${timing.textClass}`}>
+                                    {timing.statusLabel}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] font-mono text-white/45">
+                                  {timing.localTimeStr} lokal
+                                </div>
+                                <div className="text-[10px] text-white/55">
+                                  Ideal: {timing.wibWorkWindow}
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         {/* Sectors & Products */}

@@ -11,6 +11,7 @@ import {
   SECTORS,
 } from "@/lib/constants";
 import { inferSectorsFromProductTags } from "@/lib/deduplication";
+import { getBuyerOutreachTiming } from "@/lib/outreach-timing";
 import { updateBuyerStatusOrNotes } from "@/lib/supabase";
 import {
   Check,
@@ -330,6 +331,60 @@ export default function BuyerDetailDrawer({
               </a>
             )}
           </div>
+
+          {/* Rekomendasi Waktu Kirim Email (Berdasarkan Zona Waktu Lokal) */}
+          {(() => {
+            const timing = getBuyerOutreachTiming(buyer.country, buyer.city);
+            if (!timing) return null;
+            return (
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/8 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-label text-[11px] text-white/50">
+                    WAKTU KIRIM EMAIL
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1.5 ${timing.badgeClass}`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${timing.dotClass}`}
+                    />
+                    <span>{timing.statusLabel}</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs pt-0.5">
+                  <div className="p-2.5 rounded-xl bg-white/[0.025] border border-white/6">
+                    <div className="text-[10px] text-white/40 uppercase font-mono">
+                      Waktu Lokal Sekarang
+                    </div>
+                    <div className="text-white/90 font-medium mt-0.5">
+                      {timing.localDayName}, {timing.localTimeStr}
+                    </div>
+                    <div className="text-[11px] text-white/40 mt-0.5">
+                      {timing.offsetFromWibLabel}
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white/[0.025] border border-white/6">
+                    <div className="text-[10px] text-white/40 uppercase font-mono">
+                      Rekomendasi Kirim (WIB)
+                    </div>
+                    <div className="text-emerald-300 font-medium mt-0.5">
+                      {timing.wibWorkWindow}
+                    </div>
+                    <div className="text-[11px] text-white/45 mt-0.5">
+                      Pagi lokal: {timing.wibPrimeWindow}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-white/40 flex items-center justify-between">
+                  <span>Hari kerja: {timing.workdaysLabel}</span>
+                  <span className="font-mono text-[10px]">{timing.timeZone}</span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Pipeline Status & Email Timestamp */}
           <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/8 space-y-3">
